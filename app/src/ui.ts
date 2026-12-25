@@ -38,6 +38,7 @@ export interface UIController {
   resetToG0: () => { ok: boolean; reason?: string };
   setMode: (mode: 'walk' | 'overview') => void;
   focusMapPlace: (id: string, zoom?: number) => boolean;
+  setPilotEnabled: (enabled: boolean) => void;
 }
 
 interface ReturnContext {
@@ -348,6 +349,10 @@ export function createUI(root: HTMLElement): UIController {
           <summary>Developer diagnostics</summary>
           <div class="diag-grid">
             <label class="settings-row">
+              <span>Entrance pilot (G0 → A)</span>
+              <input id="chk-pilot" type="checkbox" aria-label="Toggle Main Gate to A Block entrance realism pilot" />
+            </label>
+            <label class="settings-row">
               <span>Show colliders</span>
               <input id="chk-colliders" type="checkbox" aria-label="Toggle collider debug outlines" />
             </label>
@@ -506,6 +511,7 @@ export function createUI(root: HTMLElement): UIController {
   const settingsBack = el<HTMLButtonElement>('settings-back');
   const settingsClose = el<HTMLButtonElement>('settings-close');
   const btnResetSettings = el<HTMLButtonElement>('btn-reset-settings');
+  const chkPilot = el<HTMLInputElement>('chk-pilot');
   const chkColliders = el<HTMLInputElement>('chk-colliders');
   const fpsReadout = el('fps-readout');
   const drawsReadout = el('draws-readout');
@@ -1754,9 +1760,20 @@ export function createUI(root: HTMLElement): UIController {
     });
   });
 
+  function setPilotEnabled(enabled: boolean) {
+    chkPilot.checked = enabled;
+    app?.setPilotEnabled(enabled);
+    if (app && activePanel === 'settings') {
+      const stats = app.getPerfStats();
+      drawsReadout.textContent = `${stats.calls} calls`;
+      trisReadout.textContent = stats.triangles.toLocaleString();
+    }
+  }
+
   btnResetSettings.addEventListener('click', () => {
     clearSavedPreset();
     applyQualityPreset('conservative', false);
+    setPilotEnabled(false);
     chkColliders.checked = false;
     app?.setDebugColliders(false);
     tapPadEnabled = false;
@@ -1766,6 +1783,10 @@ export function createUI(root: HTMLElement): UIController {
     moreSpeed.setAttribute('aria-pressed', 'false');
     moreSpeedLabel.textContent = 'Fast (9 m/s)';
     announce('Saved settings reset to Performance defaults.');
+  });
+
+  chkPilot.addEventListener('change', () => {
+    setPilotEnabled(chkPilot.checked);
   });
 
   chkColliders.addEventListener('change', () => {
@@ -1964,6 +1985,9 @@ export function createUI(root: HTMLElement): UIController {
       if (savedPreset !== 'conservative') {
         nextApp.setQualityPreset(savedPreset);
       }
+      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('pilot') === '1') {
+        setPilotEnabled(true);
+      }
       anchors = resolveAnchors(nextApp.campus, {
         collisionWorld: nextApp.collisionWorld,
         sampleGround: nextApp.sampleGround,
@@ -2022,5 +2046,6 @@ export function createUI(root: HTMLElement): UIController {
     resetToG0,
     setMode,
     focusMapPlace,
+    setPilotEnabled,
   };
 }

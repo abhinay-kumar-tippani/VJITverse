@@ -265,3 +265,64 @@ Viewport: `1366×768`, DPR `1` (Conservative/Performance), `1`–`1.5` (Balanced
    - **Repository privacy flag for Abhinay (no Git history/visibility altered):** `origin` (`github.com/abhinay-kumar-tippani/VJITverse`) was noted as public in the review kit and contains `reference/Main-gate.webp` (marked private in `docs/BRIEF.md`), `reference/VJITverse-Review.pdf`, and `source/r05/VJITverse-Miniature.blend` in existing history. Resolve repository visibility/permissions before adding faculty drawings.
 2. **Phase 4 Gate Realism Pilot (`04-REALISM-PILOT.md`) — HOLD until target hardware baseline + Abhinay/Himanshu UX acceptance.**
    - Do not start Prompt 04 yet. Once the 8 GB laptop baseline is recorded (`732` draw calls / `330k–341k` triangles in Performance) and the team accepts Prompts 01–03 navigation, start the Main Gate → A Block pilot on a separate branch.
+
+---
+
+## Prompt 04 — Reversible Entrance Realism Pilot (`himanshu/realism-pilot-04`)
+
+Date: 2026-12-25  
+Base commit: `92686a1` (`himanshu/wayfinding-02-verify-03`, Prompts 02+03 committed locally)  
+Local branch: `himanshu/realism-pilot-04` (not pushed, not deployed; `assets/r05/`, `source/r05/`, `campus/r05.json`, `campus/overrides.json`, `reference/`, and `SHA256SUMS.txt` untouched)
+
+### Scope Implemented (Behind Default-OFF Toggle)
+- Toggle inside `More → Graphics & diagnostics → Developer diagnostics → Entrance pilot (G0 → A)` (also `?pilot=1` or `window.__vjitverse.setPilotEnabled(true/false)`). Default remains the **unchanged R05 baseline**.
+- **Localized sun & shadow frustum (`G0` → threshold):** West-southwest morning sun (`gx - 30, 32, gz + 20` targeting `gx + 2, 0, gz - 4`) matching `reference/Main-gate.webp` diamond lattice shadows across the right granite pier, rear columns, steel gate, and warm paver threshold. Shadow frustum tightened from `480 m` (`23.44 cm/texel`) to **`44 m × 52 m`** (`2.15 cm/texel` at 2048 px — **10.9× sharper**), `bias: -0.00025`, `normalBias: 0.035`, `shadowMap.autoUpdate = false` (bakes once on change; zero per-frame shadow redraw while walking or idle).
+- **Contact shade (all tiers):** 20 radial instanced ground decals (`CanvasTexture`, `polygonOffset`, `depthWrite: false`) under `G0` gatehouse, right pier, both rear columns, and the first avenue trunks (`Z` in `[-85, -6]`).
+- **Metric world-space procedural PBR materials (no UVs added, lettering untouched):** 40 cloned pilot materials sharing **6** compiled shader programs (`granite`, `asphalt`, `paver`, `stucco`, `metal`, `roof`) via `customProgramCacheKey` (`vj_pilot_grain_${kind}`), leaving all 31 UV-mapped lettering meshes intact.
+- **Surgical near-avenue foliage replacement (first 8 avenue broadleaf trees only):** Partitioned `TREES / Avenue` triangle buffers losslessly on cloned render copies (`splitAvenueMeshTriangles`: `2,393` pilot triangles removed, `24,647` kept; `0` hedge triangles removed; remaining `52` avenue trees untouched) and placed 8 instanced original procedural multi-branch broadleaf trees (3 deterministic crown silhouettes, whitewashed lower trunk bases, alpha-tested leaf-cluster cards) at the exact `R05_TRUNK_FOOTPRINTS` positions.
+- **Soft Hyderabad sky dome & horizon fog:** Procedural vertical gradient sky sphere (`#6d9bd0` zenith → `#e2ebf2` pale horizon) with `Fog(0xe0ebf3, 180, 520)`.
+
+### Files Changed / Added
+- `app/src/pilot.ts` *(new)* — lazy-built, fully reversible Entrance Pilot controller + `splitAvenueMeshTriangles` helper.
+- `app/src/scene.ts`, `app/src/ui.ts`, `app/src/main.ts` — wired `setPilotEnabled`, `isPilotEnabled`, `getPilotStats`, `?pilot=1`, checkbox inside `Developer diagnostics`, and `pilot.dispose()`.
+- `app/tests/pilot.test.ts` *(new)* — 2 real-GLB tests checking exact 8-tree trunk collider alignment and lossless `TREES / Avenue` split (`kept + removed === original`, `hedgeRemoved === 0`).
+
+### Procedural Asset Register (Zero External Downloads)
+| Asset | Creator / Owner | Source / Local ID | Permission / Licence | Redistribution | Attribution | Revision | Target Use | Transfer Bytes | Texture Dims | Triangles | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- | ---: | --- |
+| Avenue broadleaf variants (×3) | Procedural code in `app/src/pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | First 8 avenue trees (`G0 → A`) | 0 B | `128×128` ×3 canvas | 2,688 added (`-2,393` replaced) | Trial (toggleable) |
+| Rough granite & pier seams | Procedural ALU shader in `pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | `G0` piers & rear columns | 0 B | World-space noise | 0 added | Trial (toggleable) |
+| Painted metal sheen | Procedural ALU shader in `pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | `G0` lattice & steel gates | 0 B | World-space noise | 0 added | Trial (toggleable) |
+| Asphalt & paver threshold grain | Procedural ALU shader in `pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | East avenue & `G0` threshold | 0 B | World-space noise | 0 added | Trial (toggleable) |
+| Radial contact-shade decals | Procedural `CanvasTexture` in `pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | `G0` bases & avenue trunks | 0 B | `64×64` canvas | 40 (20 quads) | Trial (toggleable) |
+| Soft sky gradient dome | Procedural `CanvasTexture` in `pilot.ts` | Original generated | Project-owned | Yes | None required | R05 pilot | Background sky/horizon | 0 B | `4×128` canvas | 560 | Trial (toggleable) |
+
+### Commands Run & Verification Results
+```powershell
+git commit -m "Implement Prompt 02 wayfinding UI and Prompt 03 verification"  # 92686a1 on himanshu/wayfinding-02-verify-03
+git switch -c himanshu/realism-pilot-04
+cd app
+npm run stage         # pass — GLB SHA-256 verified: bcbd2abd52ec…
+npm run typecheck     # pass — tsc --noEmit (0 errors)
+npm test              # pass — 4 files, 26/26 passed (campus: 11, wayfinding: 5, pilot: 2, glb-repair: 8)
+$env:VITE_BASE='/vjitverse/'; npm run build   # pass
+Remove-Item Env:VITE_BASE; npm run build      # pass — dist/index.html (1.11 kB), CSS (15.20 kB), JS (678.00 kB)
+```
+Bundle leak check: `Main-gate.webp`, `VJITverse-Review-Kit`, and `review-only` have **0 matches** in `dist/`. `0` console errors in live Chromium.
+
+### Matched Performance & Rollback Check (Dev PC Chromium, `1366×768` — NOT target 8 GB laptop)
+| State | Calls (idle `G0`) | Triangles (idle `G0`) | Walking (`G0 → Z 3.35`, 30 frames) | Render time | Shadow span / texel | External bytes |
+| --- | ---: | ---: | --- | ---: | --- | ---: |
+| Baseline (`Performance`, Pilot OFF) | 750 | 340,834 | 60 fps (`16.7 ms` med) | `4.3–12.5 ms` | N/A | 0 B |
+| Pilot ON (`Performance`, contact shade) | 758 (745 moving) | 341,689 (331,749 moving) | 60 fps (`16.7 ms` med, `17.8 ms` p95) | `7.8 ms` | Contact decals only | 0 B |
+| Pilot ON (`Detailed shadows`, static bake) | 758 (745 moving) | 341,689 (331,749 moving) | 60 fps (`16.7 ms` med, `16.8 ms` p95) | `9.1 ms` (1st compile+bake `2,030 ms`) | `44 m` / `2.15 cm` | 0 B |
+| Rollback (`setPilotEnabled(false)`) | **750** | **340,834** | exact baseline restored | `12.5 ms` | `480 m` / `23.44 cm` | 0 B |
+
+### Visual Comparison Summary & Remaining Gaps (`UX-26`)
+- **Verified matched `G0` Performance, `G0` Detailed shadows, `A Block (R8)`, and `Central lawn (G)`:** diamond lattice shadow lands crisply across the right granite pier, rear column, steel gate, and paver threshold with no diagonal pavement banding; piers, lattice, paving, and roof show subtle metric variation; first 8 avenue trees show feathery layered foliage with whitewashed bases and zero residual polygon crown slivers; `A Block` sign stays legible; `Central lawn (G)` stays unchanged outside the pilot zone.
+- **Rollback procedure:** uncheck `Entrance pilot (G0 → A)` (instant runtime rollback to exact baseline `750` calls / `340,834` tris), or switch back to `himanshu/wayfinding-02-verify-03` (`92686a1`) / `main` (`24f7053`).
+- **Remaining gaps / pending evidence before campus-wide expansion:**
+  1. Target **8 GB integrated-graphics laptop** `3×60 s` walk benchmark (and phone FPS check) across both Baseline and Pilot ON still pending.
+  2. Close-up mid-avenue (`Z -18` to `Z -25`) standalone matched screenshot was skipped in the automated sheet (because `tap-fwd` requires the tap pad to be visible; visual inspection was done down-avenue from `G0`). Verify tree base contact & seam transition closely in motion on target hardware.
+  3. First-enable shader compile + initial shadow bake takes `~2.0 s` on dev PC (could pre-warm lazily after idle if desired).
+  4. Real-world approved current photos of the road, trees, and A Block corrugated sheet roof (beyond `Main-gate.webp`) are still needed before expanding beyond `G0 → A`.

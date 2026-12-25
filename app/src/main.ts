@@ -3,6 +3,7 @@ import './ui-kit.css';
 import { resolveAnchors } from './anchors';
 import { checkJoinWarnings } from './campus';
 import { CampusSceneApp, PerfStats, createCampusSceneApp } from './scene';
+import { PilotStats } from './pilot';
 import { createUI } from './ui';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -44,6 +45,8 @@ declare global {
       zoomMap: (factor: number) => void;
       focusMapPlace: (id: string, zoom?: number) => boolean;
       fitMap: () => void;
+      setPilotEnabled: (enabled: boolean) => void;
+      getPilotStats: () => PilotStats | null;
     };
   }
 }
@@ -143,6 +146,8 @@ async function boot() {
         activeApp?.resetOverviewFit();
         ui.updateOverviewProjection();
       },
+      setPilotEnabled: (enabled) => ui.setPilotEnabled(enabled),
+      getPilotStats: () => (activeApp ? activeApp.getPilotStats() : null),
     };
   } catch (err) {
     const rawMsg =

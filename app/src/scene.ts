@@ -18,6 +18,7 @@ import {
 } from './collision';
 import { LightingRig, QualityPreset, createLightingRig } from './lighting';
 import { OverviewController, OverviewInsets, createOverviewController } from './overview';
+import { EntrancePilotController, PilotStats, createEntrancePilot } from './pilot';
 import { getCampusWorldBounds, resolveSpawnPose } from './anchors';
 import { WalkController, createWalkController } from './walk';
 
@@ -74,6 +75,9 @@ export interface CampusSceneApp {
   focusOverviewWorldXZ: (wx: number, wz: number, targetZoom?: number) => void;
   setDebugColliders: (visible: boolean) => void;
   setQualityPreset: (preset: QualityPreset) => void;
+  setPilotEnabled: (enabled: boolean) => void;
+  isPilotEnabled: () => boolean;
+  getPilotStats: () => PilotStats;
   applyOverridesAndRebuild: (raw: unknown) => OverrideRebuildResult;
   resetToG0: () => PoseActionResult;
   visitPoint: (x: number, z: number, yaw: number, pitch?: number) => PoseActionResult;
@@ -219,6 +223,13 @@ export async function createCampusSceneApp(
   };
 
   let collisionWorld = buildCollisionWorld(campus);
+  const pilot: EntrancePilotController = createEntrancePilot(
+    scene,
+    renderer,
+    lighting,
+    campus,
+    sampleGround
+  );
   let debugOverlay: THREE.Group | null = null;
   let debugVisible = false;
 
@@ -465,10 +476,22 @@ export async function createCampusSceneApp(
     setQualityPreset: (preset: QualityPreset) => {
       lighting.setPreset(renderer, preset);
       resize();
+      if (pilot.isEnabled()) {
+        renderer.shadowMap.autoUpdate = false;
+        renderer.shadowMap.needsUpdate = lighting.sun.castShadow;
+      }
       needsWalkRender = true;
       needsOverviewRender = true;
       renderNow();
     },
+    setPilotEnabled: (enabled: boolean) => {
+      pilot.setEnabled(enabled);
+      needsWalkRender = true;
+      needsOverviewRender = true;
+      renderNow();
+    },
+    isPilotEnabled: () => pilot.isEnabled(),
+    getPilotStats: () => pilot.getStats(),
     applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
       applyCampusOverrides(campus, raw);
       collisionWorld = buildCollisionWorld(campus);
@@ -577,6 +600,7 @@ export async function createCampusSceneApp(
       window.removeEventListener('resize', onResize);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      pilot.dispose();
       walk.dispose();
       renderer.dispose();
     },
