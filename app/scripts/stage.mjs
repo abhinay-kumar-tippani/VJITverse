@@ -22,94 +22,120 @@ function readJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
-const register = readJson(registerSrc);
-const overrides = readJson(overridesSrc);
+const RUNTIME_OVERRIDE_FIELDS = ['label', 'originXYZm', 'widthM', 'depthM'];
 
-if (!fs.existsSync(glbSrc)) {
-  console.error(`Missing GLB asset: ${glbSrc}`);
-  process.exit(1);
-}
-
-const actualGlbHash = sha256File(glbSrc);
-if (register.glbSHA256 && actualGlbHash !== register.glbSHA256) {
-  console.error(
-    `GLB SHA-256 mismatch!\n  expected: ${register.glbSHA256}\n  actual:   ${actualGlbHash}`
-  );
-  process.exit(1);
-}
-
-const sumsPath = path.join(repoRoot, 'SHA256SUMS.txt');
-if (fs.existsSync(sumsPath)) {
-  const sumsText = fs.readFileSync(sumsPath, 'utf8');
-  for (const line of sumsText.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const match = trimmed.match(/^([0-9a-f]{64})\s+(.+)$/i);
-    if (!match) continue;
-    const [, expected, relPath] = match;
-    if (relPath === 'assets/r05/VJITverse-Miniature.glb' && expected !== actualGlbHash) {
-      console.error(`SHA256SUMS.txt mismatch for ${relPath}`);
-      process.exit(1);
-    }
-    if (relPath === 'campus/r05.json') {
-      const actualRegHash = sha256File(registerSrc);
-      if (expected !== actualRegHash) {
-        console.error(`SHA256SUMS.txt mismatch for ${relPath}`);
-        process.exit(1);
+export function sanitizeRuntimeOverrides(rawOverrides) {
+  const cleanGroups = {};
+  const srcGroups = rawOverrides && typeof rawOverrides === 'object' && rawOverrides.groups && typeof rawOverrides.groups === 'object'
+    ? rawOverrides.groups
+    : {};
+  for (const [id, entry] of Object.entries(srcGroups)) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const cleanEntry = {};
+    for (const field of RUNTIME_OVERRIDE_FIELDS) {
+      if (entry[field] !== undefined) {
+        cleanEntry[field] = entry[field];
       }
     }
+    cleanGroups[id] = cleanEntry;
   }
-}
-
-// Stage only runtime fields — never copy source paths, reference docs, PDFs, or private photos.
-const runtimeGroups = {};
-for (const [id, g] of Object.entries(register.groups || {})) {
-  runtimeGroups[id] = {
-    label: g.label,
-    category: g.category,
-    nodeName: g.nodeName,
-    originXYZm: g.originXYZm,
-    meshChildren: g.meshChildren,
-    ...(g.floorsIncludingGround !== undefined ? { floorsIncludingGround: g.floorsIncludingGround } : {}),
-    ...(g.assumedStoreyHeightM !== undefined ? { assumedStoreyHeightM: g.assumedStoreyHeightM } : {}),
-    ...(g.draftWidthM !== undefined ? { draftWidthM: g.draftWidthM } : {}),
-    ...(g.draftDepthM !== undefined ? { draftDepthM: g.draftDepthM } : {}),
-    ...(g.approxOutlineLocalXZm !== undefined ? { approxOutlineLocalXZm: g.approxOutlineLocalXZm } : {}),
-    ...(g.approxVoidsLocalXZm !== undefined ? { approxVoidsLocalXZm: g.approxVoidsLocalXZm } : {}),
-    ...(g.deckFloorIndices !== undefined ? { deckFloorIndices: g.deckFloorIndices } : {}),
-    ...(g.facilities !== undefined ? { facilities: g.facilities } : {}),
-    ...(g.splitAtZMetres !== undefined ? { splitAtZMetres: g.splitAtZMetres } : {}),
-    ...(g.openingsXZm !== undefined ? { openingsXZm: g.openingsXZm } : {}),
-    ...(g.endpointsXZm !== undefined ? { endpointsXZm: g.endpointsXZm } : {}),
-    ...(g.notes !== undefined ? { notes: g.notes } : {}),
+  return {
+    baseRevision: rawOverrides?.baseRevision,
+    groups: cleanGroups,
   };
 }
 
-const runtimeRegister = {
-  revision: register.revision,
-  glbSHA256: register.glbSHA256,
-  metrics: register.metrics,
-  units: register.units,
-  axes: register.axes,
-  groups: runtimeGroups,
-  roads: register.roads,
-  excludedFromCampus: register.excludedFromCampus,
-};
+function runStage() {
+  const register = readJson(registerSrc);
+  const overrides = readJson(overridesSrc);
 
-const runtimeOverrides = {
-  baseRevision: overrides.baseRevision,
-  groups: overrides.groups || {},
-};
+  if (!fs.existsSync(glbSrc)) {
+    console.error(`Missing GLB asset: ${glbSrc}`);
+    process.exit(1);
+  }
 
-fs.rmSync(outDir, { recursive: true, force: true });
-fs.mkdirSync(outDir, { recursive: true });
+  const actualGlbHash = sha256File(glbSrc);
+  if (register.glbSHA256 && actualGlbHash !== register.glbSHA256) {
+    console.error(
+      `GLB SHA-256 mismatch!\n  expected: ${register.glbSHA256}\n  actual:   ${actualGlbHash}`
+    );
+    process.exit(1);
+  }
 
-fs.copyFileSync(glbSrc, path.join(outDir, 'VJITverse-Miniature.glb'));
-fs.writeFileSync(path.join(outDir, 'r05.json'), JSON.stringify(runtimeRegister, null, 2) + '\n', 'utf8');
-fs.writeFileSync(path.join(outDir, 'overrides.json'), JSON.stringify(runtimeOverrides, null, 2) + '\n', 'utf8');
+  const sumsPath = path.join(repoRoot, 'SHA256SUMS.txt');
+  if (fs.existsSync(sumsPath)) {
+    const sumsText = fs.readFileSync(sumsPath, 'utf8');
+    for (const line of sumsText.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const match = trimmed.match(/^([0-9a-f]{64})\s+(.+)$/i);
+      if (!match) continue;
+      const [, expected, relPath] = match;
+      if (relPath === 'assets/r05/VJITverse-Miniature.glb' && expected !== actualGlbHash) {
+        console.error(`SHA256SUMS.txt mismatch for ${relPath}`);
+        process.exit(1);
+      }
+      if (relPath === 'campus/r05.json') {
+        const actualRegHash = sha256File(registerSrc);
+        if (expected !== actualRegHash) {
+          console.error(`SHA256SUMS.txt mismatch for ${relPath}`);
+          process.exit(1);
+        }
+      }
+    }
+  }
 
-console.log(
-  `Staged VJITverse R${register.revision} into public/campus/ ` +
-    `(GLB SHA-256 verified: ${actualGlbHash.slice(0, 12)}…, ` +
-    `${Object.keys(runtimeGroups).length} groups, ${Object.keys(register.roads || {}).length} roads).`
-);
+  // Stage only runtime fields — never copy source paths, reference docs, PDFs, or private photos.
+  const runtimeGroups = {};
+  for (const [id, g] of Object.entries(register.groups || {})) {
+    runtimeGroups[id] = {
+      label: g.label,
+      category: g.category,
+      nodeName: g.nodeName,
+      originXYZm: g.originXYZm,
+      meshChildren: g.meshChildren,
+      ...(g.floorsIncludingGround !== undefined ? { floorsIncludingGround: g.floorsIncludingGround } : {}),
+      ...(g.assumedStoreyHeightM !== undefined ? { assumedStoreyHeightM: g.assumedStoreyHeightM } : {}),
+      ...(g.draftWidthM !== undefined ? { draftWidthM: g.draftWidthM } : {}),
+      ...(g.draftDepthM !== undefined ? { draftDepthM: g.draftDepthM } : {}),
+      ...(g.approxOutlineLocalXZm !== undefined ? { approxOutlineLocalXZm: g.approxOutlineLocalXZm } : {}),
+      ...(g.approxVoidsLocalXZm !== undefined ? { approxVoidsLocalXZm: g.approxVoidsLocalXZm } : {}),
+      ...(g.deckFloorIndices !== undefined ? { deckFloorIndices: g.deckFloorIndices } : {}),
+      ...(g.facilities !== undefined ? { facilities: g.facilities } : {}),
+      ...(g.splitAtZMetres !== undefined ? { splitAtZMetres: g.splitAtZMetres } : {}),
+      ...(g.openingsXZm !== undefined ? { openingsXZm: g.openingsXZm } : {}),
+      ...(g.endpointsXZm !== undefined ? { endpointsXZm: g.endpointsXZm } : {}),
+      ...(g.notes !== undefined ? { notes: g.notes } : {}),
+    };
+  }
+
+  const runtimeRegister = {
+    revision: register.revision,
+    glbSHA256: register.glbSHA256,
+    metrics: register.metrics,
+    units: register.units,
+    axes: register.axes,
+    groups: runtimeGroups,
+    roads: register.roads,
+    excludedFromCampus: register.excludedFromCampus,
+  };
+
+  const runtimeOverrides = sanitizeRuntimeOverrides(overrides);
+
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+
+  fs.copyFileSync(glbSrc, path.join(outDir, 'VJITverse-Miniature.glb'));
+  fs.writeFileSync(path.join(outDir, 'r05.json'), JSON.stringify(runtimeRegister, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(path.join(outDir, 'overrides.json'), JSON.stringify(runtimeOverrides, null, 2) + '\n', 'utf8');
+
+  console.log(
+    `Staged VJITverse R${register.revision} into public/campus/ ` +
+      `(GLB SHA-256 verified: ${actualGlbHash.slice(0, 12)}…, ` +
+      `${Object.keys(runtimeGroups).length} groups, ${Object.keys(register.roads || {}).length} roads).`
+  );
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runStage();
+}

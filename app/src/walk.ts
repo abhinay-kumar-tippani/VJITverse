@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CollisionWorld, resolveMove } from './collision';
+import { CollisionWorld, GroundSampler, resolveMove } from './collision';
 
 export interface PlayerPose {
   x: number;
@@ -12,11 +12,15 @@ export interface PlayerPose {
 export interface WalkController {
   camera: THREE.PerspectiveCamera;
   getPose: () => PlayerPose;
-  setPose: (x: number, z: number, yaw: number, pitch?: number) => void;
+  getLastSafePose: () => PlayerPose;
+  setPose: (x: number, z: number, yaw: number, pitch?: number) => boolean;
   setEnabled: (enabled: boolean) => void;
   isEnabled: () => boolean;
+  clearInput: () => void;
   setCollisionWorld: (world: CollisionWorld) => void;
   setTouchMove: (right: number, forward: number) => void;
+  setPreviewFov: (fovDeg: number | null) => void;
+  getPreviewFov: () => number | null;
   releasePointerLock: () => void;
   isPointerLocked: () => boolean;
   update: (dt: number) => boolean;
@@ -24,6 +28,7 @@ export interface WalkController {
 }
 
 const EYE_HEIGHT_M = 1.6;
+const WALK_FOV_DEG = 58;
 const WALK_SPEED_MPS = 9.0;
 const SPRINT_SPEED_MPS = 17.0;
 const KEY_TURN_SPEED = 1.65; // rad/s
@@ -32,12 +37,28 @@ const DRAG_SENS = 0.0042;
 const MAX_PITCH = Math.PI * 0.44;
 const MIN_PITCH = -Math.PI * 0.44;
 
+const INTERACTIVE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A', 'OPTION', 'SUMMARY']);
+
+function isInteractiveOrUiTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (INTERACTIVE_TAGS.has(target.tagName) || target.isContentEditable) return true;
+  if (
+    target.closest(
+      '[role="dialog"], [role="menu"], [role="listbox"], .side-panel, .info-card, .settings-box, .hud-top, .overview-layer'
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function createWalkController(
   camera: THREE.PerspectiveCamera,
   canvas: HTMLCanvasElement,
   initialWorld: CollisionWorld,
-  getGroundHeight: (x: number, z: number) => number,
-  onPointerLockChange?: (locked: boolean) => void
+  sampleGround: GroundSampler,
+  onPointerLockChange?: (locked: boolean) => void,
+  onFirstMoveOrInput?: () => void
 ): WalkController {
   let world = initialWorld;
   let enabled = false;
@@ -46,6 +67,7 @@ export function createWalkController(
   let lastPointerX = 0;
   let lastPointerY = 0;
   let dragPointerId: number | null = null;
+  let previewFov: number | null = null;
 
   const keys = new Set<string>();
   let touchRight = 0;
@@ -53,31 +75,65 @@ export function createWalkController(
 
   let x = 33.2;
   let z = 8.0;
-  let y = EYE_HEIGHT_M;
+  let groundY = sampleGround(x, z) ?? 0;
+  let y = groundY + EYE_HEIGHT_M;
   let yaw = 0; // 0 = looking along -Z (north)
-  let pitch = 0.08;
+  let pitch = 0.31;
 
+  let lastSafePose: PlayerPose = { x, y, z, yaw, pitch };
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+  function applyFov() {
+    const desired = previewFov ?? WALK_FOV_DEG;
+    if (Math.abs(camera.fov - desired) > 0.01) {
+      camera.fov = desired;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function clearPreviewFovIfActive() {
+    if (previewFov !== null) {
+      previewFov = null;
+      applyFov();
+    }
+  }
+
   function applyCamera() {
-    y = getGroundHeight(x, z) + EYE_HEIGHT_M;
+    const sampled = sampleGround(x, z);
+    if (sampled !== null) {
+      groundY = sampled;
+    }
+    y = groundY + EYE_HEIGHT_M;
     camera.position.set(x, y, z);
     euler.set(pitch, yaw, 0, 'YXZ');
     camera.quaternion.setFromEuler(euler);
+    if (sampled !== null) {
+      lastSafePose = { x, y, z, yaw, pitch };
+    }
   }
 
-  function clearKeys() {
+  function clearInput() {
     keys.clear();
     touchRight = 0;
     touchForward = 0;
+    if (dragPointerId !== null && canvas.hasPointerCapture?.(dragPointerId)) {
+      try {
+        canvas.releasePointerCapture(dragPointerId);
+      } catch {
+        // Ignore if capture was already lost
+      }
+    }
     isDragging = false;
     dragPointerId = null;
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
+    if (!enabled) return;
+    // Never steal keys from buttons, links, form controls, dialogs, or open UI panels.
+    if (isInteractiveOrUiTarget(e.target) || isInteractiveOrUiTarget(document.activeElement)) {
+      keys.clear();
+      return;
+    }
     if (
       e.code === 'ArrowUp' ||
       e.code === 'ArrowDown' ||
@@ -85,7 +141,7 @@ export function createWalkController(
       e.code === 'ArrowRight' ||
       e.code === 'Space'
     ) {
-      if (enabled) e.preventDefault();
+      e.preventDefault();
     }
     keys.add(e.code);
   };
@@ -94,28 +150,41 @@ export function createWalkController(
     keys.delete(e.code);
   };
 
-  const onBlur = () => clearKeys();
+  const onBlur = () => clearInput();
+
+  const onVisibilityChange = () => {
+    if (document.hidden) clearInput();
+  };
 
   const onPointerLock = () => {
     pointerLocked = document.pointerLockElement === canvas;
+    if (!pointerLocked) clearInput();
     onPointerLockChange?.(pointerLocked);
   };
 
   const onMouseMove = (e: MouseEvent) => {
     if (!enabled || !pointerLocked) return;
+    clearPreviewFovIfActive();
     yaw -= e.movementX * MOUSE_SENS;
     pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch - e.movementY * MOUSE_SENS));
     applyCamera();
+    onFirstMoveOrInput?.();
   };
 
   const onPointerDown = (e: PointerEvent) => {
     if (!enabled) return;
     // Left button drag look without requiring pointer lock
     if (e.button === 0 && !pointerLocked) {
+      canvas.focus?.({ preventScroll: true });
       isDragging = true;
       dragPointerId = e.pointerId;
       lastPointerX = e.clientX;
       lastPointerY = e.clientY;
+      try {
+        canvas.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore unsupported pointer capture
+      }
     }
   };
 
@@ -125,13 +194,24 @@ export function createWalkController(
     const dy = e.clientY - lastPointerY;
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
+    if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+      clearPreviewFovIfActive();
+      onFirstMoveOrInput?.();
+    }
     yaw -= dx * DRAG_SENS;
     pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch - dy * DRAG_SENS));
     applyCamera();
   };
 
-  const onPointerUp = (e: PointerEvent) => {
+  const onPointerUpOrCancel = (e: PointerEvent) => {
     if (e.pointerId === dragPointerId) {
+      if (canvas.hasPointerCapture?.(e.pointerId)) {
+        try {
+          canvas.releasePointerCapture(e.pointerId);
+        } catch {
+          // Ignore
+        }
+      }
       isDragging = false;
       dragPointerId = null;
     }
@@ -151,36 +231,47 @@ export function createWalkController(
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   document.addEventListener('pointerlockchange', onPointerLock);
   window.addEventListener('mousemove', onMouseMove);
   canvas.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
-  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('pointerup', onPointerUpOrCancel);
+  window.addEventListener('pointercancel', onPointerUpOrCancel);
+  canvas.addEventListener('lostpointercapture', onPointerUpOrCancel);
   canvas.addEventListener('dblclick', onDoubleClick);
 
+  applyFov();
   applyCamera();
 
   return {
     camera,
     getPose: () => ({ x, y, z, yaw, pitch }),
-    setPose: (nx: number, nz: number, nYaw: number, nPitch = 0.02) => {
+    getLastSafePose: () => ({ ...lastSafePose }),
+    setPose: (nx: number, nz: number, nYaw: number, nPitch = 0.08) => {
+      const sampled = sampleGround(nx, nz);
+      if (sampled === null) {
+        return false;
+      }
       x = nx;
       z = nz;
+      groundY = sampled;
       yaw = nYaw;
       pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, nPitch));
       applyCamera();
+      return true;
     },
     setEnabled: (flag: boolean) => {
       enabled = flag;
       if (!flag) {
-        clearKeys();
+        clearInput();
         if (document.pointerLockElement === canvas) {
           document.exitPointerLock?.();
         }
       }
     },
     isEnabled: () => enabled,
+    clearInput,
     setCollisionWorld: (next: CollisionWorld) => {
       world = next;
     },
@@ -188,6 +279,11 @@ export function createWalkController(
       touchRight = Math.max(-1, Math.min(1, right));
       touchForward = Math.max(-1, Math.min(1, forward));
     },
+    setPreviewFov: (fovDeg: number | null) => {
+      previewFov = fovDeg !== null && Number.isFinite(fovDeg) ? fovDeg : null;
+      applyFov();
+    },
+    getPreviewFov: () => previewFov,
     releasePointerLock: () => {
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock?.();
@@ -204,6 +300,7 @@ export function createWalkController(
       if (keys.has('KeyQ')) turn += 1;
       if (keys.has('KeyE')) turn -= 1;
       if (turn !== 0) {
+        clearPreviewFovIfActive();
         yaw += turn * KEY_TURN_SPEED * clampedDt;
         moved = true;
       }
@@ -218,6 +315,7 @@ export function createWalkController(
 
       const mag = Math.hypot(fwd, right);
       if (mag > 0.01) {
+        clearPreviewFovIfActive();
         const nf = mag > 1 ? fwd / mag : fwd;
         const nr = mag > 1 ? right / mag : right;
         const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -229,26 +327,34 @@ export function createWalkController(
         const dx = (-sinY * nf + cosY * nr) * speed;
         const dz = (-cosY * nf - sinY * nr) * speed;
 
-        const res = resolveMove(world, x, z, dx, dz);
-        x = res.x;
-        z = res.z;
-        moved = true;
+        const res = resolveMove(world, x, z, dx, dz, sampleGround);
+        if (res.x !== x || res.z !== z) {
+          x = res.x;
+          z = res.z;
+          if (res.y !== null) groundY = res.y;
+          moved = true;
+        }
       }
 
-      if (moved) applyCamera();
+      if (moved) {
+        applyCamera();
+        onFirstMoveOrInput?.();
+      }
       return moved;
     },
     dispose: () => {
-      clearKeys();
+      clearInput();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('pointerlockchange', onPointerLock);
       window.removeEventListener('mousemove', onMouseMove);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointerup', onPointerUpOrCancel);
+      window.removeEventListener('pointercancel', onPointerUpOrCancel);
+      canvas.removeEventListener('lostpointercapture', onPointerUpOrCancel);
       canvas.removeEventListener('dblclick', onDoubleClick);
     },
   };

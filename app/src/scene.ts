@@ -9,8 +9,12 @@ import {
 } from './campus';
 import {
   CollisionWorld,
+  GroundSampler,
+  MIN_WALK_GROUND_Y,
   buildColliderDebugGroup,
   buildCollisionWorld,
+  findNearestSafePosition,
+  isPositionWalkable,
 } from './collision';
 import { LightingRig, QualityPreset, createLightingRig } from './lighting';
 import { OverviewController, createOverviewController } from './overview';
@@ -19,11 +23,24 @@ import { WalkController, createWalkController } from './walk';
 
 export type ViewMode = 'walk' | 'overview';
 
+export interface PoseActionResult {
+  ok: boolean;
+  reason?: string;
+  usedFallback?: boolean;
+}
+
+export interface OverrideRebuildResult {
+  groups: string[];
+  recoveredFromUnsafePose: boolean;
+  recoveryMessage?: string;
+}
+
 export interface SceneCallbacks {
   onProgress?: (label: string, fraction: number | null) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onFps?: (fps: number) => void;
   onOverviewRender?: () => void;
+  onFirstMoveOrInput?: () => void;
 }
 
 export interface CampusSceneApp {
@@ -31,6 +48,7 @@ export interface CampusSceneApp {
   scene: THREE.Scene;
   campus: CampusState;
   collisionWorld: CollisionWorld;
+  sampleGround: GroundSampler;
   walk: WalkController;
   overview: OverviewController;
   lighting: LightingRig;
@@ -38,9 +56,9 @@ export interface CampusSceneApp {
   setMode: (mode: ViewMode) => void;
   setDebugColliders: (visible: boolean) => void;
   setQualityPreset: (preset: QualityPreset) => void;
-  applyOverridesAndRebuild: (raw: unknown) => string[];
-  resetToG0: () => void;
-  visitPoint: (x: number, z: number, yaw: number) => void;
+  applyOverridesAndRebuild: (raw: unknown) => OverrideRebuildResult;
+  resetToG0: () => PoseActionResult;
+  visitPoint: (x: number, z: number, yaw: number, pitch?: number) => PoseActionResult;
   renderNow: () => void;
   getDrawCallStats: () => { calls: number; triangles: number };
   dispose: () => void;
@@ -167,16 +185,20 @@ export async function createCampusSceneApp(
   const rayOrigin = new THREE.Vector3();
   const rayDir = new THREE.Vector3(0, -1, 0);
 
-  function getGroundHeight(wx: number, wz: number): number {
-    if (groundMeshes.length === 0) return 0.03;
+  const sampleGround: GroundSampler = (wx: number, wz: number): number | null => {
+    if (groundMeshes.length === 0) return null;
     rayOrigin.set(wx, 12, wz);
     raycaster.set(rayOrigin, rayDir);
     const hits = raycaster.intersectObjects(groundMeshes, true);
-    if (hits.length > 0 && Number.isFinite(hits[0].point.y)) {
+    if (
+      hits.length > 0 &&
+      Number.isFinite(hits[0].point.y) &&
+      hits[0].point.y >= MIN_WALK_GROUND_Y
+    ) {
       return hits[0].point.y;
     }
-    return 0.03;
-  }
+    return null;
+  };
 
   let collisionWorld = buildCollisionWorld(campus);
   let debugOverlay: THREE.Group | null = null;
@@ -194,12 +216,18 @@ export async function createCampusSceneApp(
     walkCamera,
     canvas,
     collisionWorld,
-    getGroundHeight,
-    callbacks.onPointerLockChange
+    sampleGround,
+    callbacks.onPointerLockChange,
+    callbacks.onFirstMoveOrInput
   );
 
-  const spawn = resolveSpawnPose(campus);
-  walk.setPose(spawn.x, spawn.z, spawn.yaw, spawn.pitch);
+  const spawn = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+  if (spawn.valid) {
+    walk.setPose(spawn.x, spawn.z, spawn.yaw, spawn.pitch);
+  } else {
+    const safe = findNearestSafePosition(collisionWorld, spawn.x, spawn.z, sampleGround);
+    if (safe) walk.setPose(safe.x, safe.z, spawn.yaw, spawn.pitch);
+  }
 
   let mode: ViewMode = 'walk';
   let needsOverviewRender = true;
@@ -289,6 +317,7 @@ export async function createCampusSceneApp(
     get collisionWorld() {
       return collisionWorld;
     },
+    sampleGround,
     walk,
     overview,
     lighting,
@@ -320,32 +349,86 @@ export async function createCampusSceneApp(
       needsOverviewRender = true;
       renderNow();
     },
-    applyOverridesAndRebuild: (raw: unknown) => {
+    applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
       applyCampusOverrides(campus, raw);
       collisionWorld = buildCollisionWorld(campus);
       walk.setCollisionWorld(collisionWorld);
       rebuildDebugOverlay();
+
+      let recoveredFromUnsafePose = false;
+      let recoveryMessage: string | undefined;
+      const cur = walk.getPose();
+      if (!isPositionWalkable(collisionWorld, cur.x, cur.z, sampleGround)) {
+        const nearest = findNearestSafePosition(collisionWorld, cur.x, cur.z, sampleGround);
+        if (nearest) {
+          walk.setPose(nearest.x, nearest.z, cur.yaw, cur.pitch);
+          recoveredFromUnsafePose = true;
+          recoveryMessage = 'Moved to the nearest clear ground after the layout change.';
+        } else {
+          const sp = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+          if (sp.valid) {
+            walk.setPose(sp.x, sp.z, sp.yaw, sp.pitch);
+            recoveredFromUnsafePose = true;
+            recoveryMessage = 'Returned to Main Gate after the layout change blocked your spot.';
+          } else {
+            recoveredFromUnsafePose = true;
+            recoveryMessage =
+              sp.reason ?? 'Current position is blocked after the layout change.';
+          }
+        }
+      }
+
       const width = Math.max(1, canvas.clientWidth || window.innerWidth);
       const height = Math.max(1, canvas.clientHeight || window.innerHeight);
       overview.fitBounds(getCampusWorldBounds(campus), width, height);
       needsOverviewRender = true;
       renderNow();
-      return Array.from(campus.resolvedGroups.keys());
+      return {
+        groups: Array.from(campus.resolvedGroups.keys()),
+        recoveredFromUnsafePose,
+        recoveryMessage,
+      };
     },
-    resetToG0: () => {
-      const sp = resolveSpawnPose(campus);
-      walk.setPose(sp.x, sp.z, sp.yaw, sp.pitch);
+    resetToG0: (): PoseActionResult => {
+      const sp = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+      if (!sp.valid) {
+        return {
+          ok: false,
+          reason:
+            sp.reason ??
+            'Main Gate landing is currently blocked or off walkable ground.',
+        };
+      }
+      const moved = walk.setPose(sp.x, sp.z, sp.yaw, sp.pitch);
+      if (!moved) {
+        return { ok: false, reason: 'Main Gate landing lacks walkable ground support.' };
+      }
       mode = 'walk';
-      walk.setEnabled(true);
       needsOverviewRender = true;
       renderNow();
+      return { ok: true, usedFallback: sp.usedFallback };
     },
-    visitPoint: (x: number, z: number, yaw: number) => {
-      walk.setPose(x, z, yaw, 0.02);
+    visitPoint: (
+      x: number,
+      z: number,
+      yaw: number,
+      pitch = 0.08
+    ): PoseActionResult => {
+      if (!isPositionWalkable(collisionWorld, x, z, sampleGround)) {
+        return {
+          ok: false,
+          reason:
+            'That exterior approach is blocked or outside walkable ground.',
+        };
+      }
+      const moved = walk.setPose(x, z, yaw, pitch);
+      if (!moved) {
+        return { ok: false, reason: 'That spot lacks walkable ground support.' };
+      }
       mode = 'walk';
-      walk.setEnabled(true);
       needsOverviewRender = true;
       renderNow();
+      return { ok: true };
     },
     renderNow,
     getDrawCallStats: () => ({

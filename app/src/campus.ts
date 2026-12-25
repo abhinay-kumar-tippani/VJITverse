@@ -245,19 +245,23 @@ export function indexCampusRoots(
 
   for (const child of sceneRoot.children) {
     const rawMapId = child.userData?.['Map ID'];
+    const rawName =
+      typeof child.userData?.name === 'string' && child.userData.name.length > 0
+        ? child.userData.name
+        : child.name;
     let id: string | undefined;
 
     if (typeof rawMapId === 'string' && rawMapId.length > 0) {
       id = rawMapId;
-    } else if (idByExactName.has(child.name)) {
-      id = idByExactName.get(child.name);
+    } else if (idByExactName.has(rawName)) {
+      id = idByExactName.get(rawName);
     }
 
     if (!id) {
-      throw new Error(`GLB root node "${child.name}" is missing a recognised Map ID.`);
+      throw new Error(`GLB root node "${rawName}" is missing a recognised Map ID.`);
     }
     if (!expectedIds.has(id)) {
-      throw new Error(`GLB contains unexpected Map ID "${id}" on node "${child.name}".`);
+      throw new Error(`GLB contains unexpected Map ID "${id}" on node "${rawName}".`);
     }
     if (rootById.has(id)) {
       throw new Error(`Duplicate Map ID "${id}" found in GLB root nodes.`);

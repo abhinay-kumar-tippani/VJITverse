@@ -1,7 +1,14 @@
 import * as THREE from 'three';
 import { CampusState, localToWorldXZ } from './campus';
+import { R05_TRUNK_FOOTPRINTS } from './trunks';
 
 export type PointXZ = [number, number];
+
+/** Returns real ground surface Y (metres) when supported, or null over voids / bevel drops. */
+export type GroundSampler = (x: number, z: number) => number | null;
+
+export const MAX_STEP_M = 0.45;
+export const MIN_WALK_GROUND_Y = -0.25;
 
 export interface BoxCollider {
   kind: 'box';
@@ -25,7 +32,16 @@ export interface PolyShellCollider {
   maxZ: number;
 }
 
-export type Collider = BoxCollider | PolyShellCollider;
+export interface CircleCollider {
+  kind: 'circle';
+  groupId: string;
+  label: string;
+  cx: number;
+  cz: number;
+  radius: number;
+}
+
+export type Collider = BoxCollider | PolyShellCollider | CircleCollider;
 
 export interface CampusBoundsXZ {
   minX: number;
@@ -155,6 +171,10 @@ export function buildCollisionWorld(
     }
   }
 
+  // Helper to resolve current override-aware label once for every collider.
+  const labelFor = (id: string, fallback: string) =>
+    state.resolvedGroups.get(id)?.label ?? fallback;
+
   // 2. Building outlines (with courtyard voids preserved for R8 and R5)
   for (const id of SOLID_BUILDING_IDS) {
     const def = state.register.groups[id];
@@ -173,40 +193,54 @@ export function buildCollisionWorld(
     colliders.push({
       kind: 'polyShell',
       groupId: id,
-      label: def.label,
+      label: labelFor(id, def.label),
       outer,
       voids,
       ...b,
     });
   }
 
-  // 3. Main Gate G0 — split into left gatehouse, right granite pier, and flanking boundary walls.
-  // Central avenue opening (approx local X [-4.6, 4.6]) stays completely open.
+  // 3. Main Gate G0 — split into left gatehouse, right granite pier, rear columns, and flanking walls.
+  // Central avenue opening (approx local X [-4.4, 4.4] clear for radius 0.45) stays completely open.
   const g0 = state.rootById.get('G0');
   if (g0) {
+    const g0Label = labelFor('G0', 'Main gate');
     g0.updateMatrixWorld(true);
     colliders.push(
       makeBoxCollider(
         'G0',
-        'G0 left gatehouse',
+        `${g0Label} left gatehouse`,
         localToWorldXZ(g0, -10.8, -6.2),
         localToWorldXZ(g0, -5.2, 1.6)
       ),
       makeBoxCollider(
         'G0',
-        'G0 right granite pier',
+        `${g0Label} right granite pier`,
         localToWorldXZ(g0, 5.1, -1.6),
         localToWorldXZ(g0, 9.4, 1.25)
       ),
+      // Rear lattice support columns verified from R05 GLB (local Z [-7.25, -5.67], X ±[4.85, 6.27])
       makeBoxCollider(
         'G0',
-        'G0 west boundary wall',
+        `${g0Label} rear column (left)`,
+        localToWorldXZ(g0, -6.27, -7.25),
+        localToWorldXZ(g0, -4.85, -5.67)
+      ),
+      makeBoxCollider(
+        'G0',
+        `${g0Label} rear column (right)`,
+        localToWorldXZ(g0, 4.85, -7.25),
+        localToWorldXZ(g0, 6.27, -5.67)
+      ),
+      makeBoxCollider(
+        'G0',
+        `${g0Label} west boundary wall`,
         localToWorldXZ(g0, -60.2, -0.5),
         localToWorldXZ(g0, -10.8, 0.2)
       ),
       makeBoxCollider(
         'G0',
-        'G0 east boundary wall',
+        `${g0Label} east boundary wall`,
         localToWorldXZ(g0, 9.4, -0.5),
         localToWorldXZ(g0, 11.3, 0.2)
       )
@@ -217,6 +251,7 @@ export function buildCollisionWorld(
   // Baseline HG origin is [-56, 0, -338.5]; boys gate local Z ≈ +8.75, girls gate local Z ≈ -8.75.
   const hg = state.rootById.get('HG');
   if (hg) {
+    const hgLabel = labelFor('HG', 'Hostel wall and two gates');
     hg.updateMatrixWorld(true);
     const halfWallX = 0.35;
     const gateHalfZ = 2.6;
@@ -226,7 +261,7 @@ export function buildCollisionWorld(
     colliders.push(
       makeBoxCollider(
         'HG',
-        'HG wall (south)',
+        `${hgLabel} (south)`,
         localToWorldXZ(hg, -halfWallX, boysZ + gateHalfZ),
         localToWorldXZ(hg, halfWallX, 18.8)
       )
@@ -235,7 +270,7 @@ export function buildCollisionWorld(
     colliders.push(
       makeBoxCollider(
         'HG',
-        'HG wall (center)',
+        `${hgLabel} (center)`,
         localToWorldXZ(hg, -halfWallX, girlsZ + gateHalfZ),
         localToWorldXZ(hg, halfWallX, boysZ - gateHalfZ)
       )
@@ -244,7 +279,7 @@ export function buildCollisionWorld(
     colliders.push(
       makeBoxCollider(
         'HG',
-        'HG wall (north)',
+        `${hgLabel} (north)`,
         localToWorldXZ(hg, -halfWallX, -18.8),
         localToWorldXZ(hg, halfWallX, girlsZ - gateHalfZ)
       )
@@ -258,7 +293,7 @@ export function buildCollisionWorld(
     colliders.push(
       makeBoxCollider(
         'HS',
-        'HS corrugated divider',
+        labelFor('HS', 'Hostel sheet divider'),
         localToWorldXZ(hs, -23.6, -0.25),
         localToWorldXZ(hs, 23.6, 0.25)
       )
@@ -268,21 +303,46 @@ export function buildCollisionWorld(
   // 6. Central portico P — keep front/sides walkable while blocking outer piers only.
   const p = state.rootById.get('P');
   if (p) {
+    const pLabel = labelFor('P', 'Central portico');
     p.updateMatrixWorld(true);
     colliders.push(
       makeBoxCollider(
         'P',
-        'P south pier',
+        `${pLabel} south pier`,
         localToWorldXZ(p, 2.2, 5.4),
         localToWorldXZ(p, 3.6, 6.7)
       ),
       makeBoxCollider(
         'P',
-        'P north pier',
+        `${pLabel} north pier`,
         localToWorldXZ(p, 2.2, -6.7),
         localToWorldXZ(p, 3.6, -5.4)
       )
     );
+  }
+
+  // 7. Solid trunk footprints at walking height (crowns excluded). Transformed in parent-local space
+  // so group overrides move and scale courtyard trunks together with their building.
+  for (const [parentId, trunks] of Object.entries(R05_TRUNK_FOOTPRINTS)) {
+    const root = state.rootById.get(parentId);
+    if (!root) continue;
+    root.updateMatrixWorld(true);
+    const resolved = state.resolvedGroups.get(parentId);
+    const scaleRadius = resolved
+      ? Math.max(Math.abs(resolved.scaleX), Math.abs(resolved.scaleZ))
+      : 1;
+    const trunkLabel = `${labelFor(parentId, parentId)} trunk`;
+    for (const [lx, lz, radiusM] of trunks) {
+      const [cx, cz] = localToWorldXZ(root, lx, lz);
+      colliders.push({
+        kind: 'circle',
+        groupId: parentId,
+        label: trunkLabel,
+        cx,
+        cz,
+        radius: Math.max(0.08, radiusM * scaleRadius),
+      });
+    }
   }
 
   // Note: L1 and L2 bridges are deliberately omitted at ground level
@@ -353,6 +413,31 @@ function hitsPolyShell(
   return true;
 }
 
+function hitsCircle(
+  c: CircleCollider,
+  x: number,
+  z: number,
+  r: number
+): boolean {
+  const dx = x - c.cx;
+  const dz = z - c.cz;
+  const minDist = c.radius + r;
+  return dx * dx + dz * dz < minDist * minDist;
+}
+
+export function isGroundStepValid(
+  fromY: number | null,
+  toY: number | null
+): boolean {
+  if (toY === null || !Number.isFinite(toY) || toY < MIN_WALK_GROUND_Y) {
+    return false;
+  }
+  if (fromY !== null && Number.isFinite(fromY) && Math.abs(toY - fromY) > MAX_STEP_M) {
+    return false;
+  }
+  return true;
+}
+
 export function isPointBlocked(
   world: CollisionWorld,
   x: number,
@@ -362,6 +447,8 @@ export function isPointBlocked(
   for (const c of world.colliders) {
     if (c.kind === 'box') {
       if (hitsBox(c, x, z, radius)) return c;
+    } else if (c.kind === 'circle') {
+      if (hitsCircle(c, x, z, radius)) return c;
     } else if (hitsPolyShell(c, x, z, radius)) {
       return c;
     }
@@ -387,24 +474,35 @@ export function isPointInsideBounds(
 export function isPositionWalkable(
   world: CollisionWorld,
   x: number,
-  z: number
+  z: number,
+  sampleGround?: GroundSampler,
+  referenceY: number | null = null
 ): boolean {
-  return isPointInsideBounds(world, x, z) && isPointBlocked(world, x, z) === null;
+  if (!isPointInsideBounds(world, x, z) || isPointBlocked(world, x, z) !== null) {
+    return false;
+  }
+  if (sampleGround) {
+    return isGroundStepValid(referenceY, sampleGround(x, z));
+  }
+  return true;
 }
 
 /**
- * Resolve a movement step from (x, z) by (dx, dz) using substepping and axis sliding.
- * Retains the last safe position when hitting a wall or the display slab edge.
+ * Resolve a movement step from (x, z) by (dx, dz) using substepping, axis sliding,
+ * and real ground-support + step-height validation on every candidate and slide.
+ * Retains the last safe position when hitting a wall, trunk, plinth bevel, or void.
  */
 export function resolveMove(
   world: CollisionWorld,
   startX: number,
   startZ: number,
   dx: number,
-  dz: number
-): { x: number; z: number; blocked: boolean } {
+  dz: number,
+  sampleGround?: GroundSampler
+): { x: number; z: number; y: number | null; blocked: boolean } {
+  let curY: number | null = sampleGround ? sampleGround(startX, startZ) : null;
   const dist = Math.hypot(dx, dz);
-  if (dist < 1e-6) return { x: startX, z: startZ, blocked: false };
+  if (dist < 1e-6) return { x: startX, z: startZ, y: curY, blocked: false };
 
   const maxStep = Math.max(0.15, world.playerRadius * 0.5);
   const steps = Math.max(1, Math.ceil(dist / maxStep));
@@ -415,27 +513,74 @@ export function resolveMove(
   let z = startZ;
   let blocked = false;
 
+  const tryAccept = (candX: number, candZ: number): boolean => {
+    if (!isPointInsideBounds(world, candX, candZ) || isPointBlocked(world, candX, candZ) !== null) {
+      return false;
+    }
+    if (!sampleGround) {
+      x = candX;
+      z = candZ;
+      return true;
+    }
+    const nextY = sampleGround(candX, candZ);
+    if (!isGroundStepValid(curY, nextY)) {
+      return false;
+    }
+    x = candX;
+    z = candZ;
+    curY = nextY;
+    return true;
+  };
+
   for (let i = 0; i < steps; i++) {
     const nx = x + sx;
     const nz = z + sz;
-    if (isPositionWalkable(world, nx, nz)) {
-      x = nx;
-      z = nz;
-      continue;
-    }
+    if (tryAccept(nx, nz)) continue;
 
     blocked = true;
-    // Try sliding along X only, then Z only
-    if (Math.abs(sx) > 1e-6 && isPositionWalkable(world, nx, z)) {
-      x = nx;
-    } else if (Math.abs(sz) > 1e-6 && isPositionWalkable(world, x, nz)) {
-      z = nz;
-    } else {
-      break;
-    }
+    // Try sliding along X only, then Z only, requiring real support and valid step height.
+    if (Math.abs(sx) > 1e-6 && tryAccept(nx, z)) continue;
+    if (Math.abs(sz) > 1e-6 && tryAccept(x, nz)) continue;
+    break;
   }
 
-  return { x, z, blocked };
+  return { x, z, y: curY, blocked };
+}
+
+/**
+ * Search concentric rings around (targetX, targetZ) for the closest walkable, ground-supported
+ * position. Used for safe pose recovery after layout overrides.
+ */
+export function findNearestSafePosition(
+  world: CollisionWorld,
+  targetX: number,
+  targetZ: number,
+  sampleGround?: GroundSampler,
+  maxRadius = 8.0
+): { x: number; z: number; y: number | null } | null {
+  if (isPositionWalkable(world, targetX, targetZ, sampleGround)) {
+    return { x: targetX, z: targetZ, y: sampleGround ? sampleGround(targetX, targetZ) : null };
+  }
+  const radialStep = 0.5;
+  const rings = Math.ceil(maxRadius / radialStep);
+  for (let ring = 1; ring <= rings; ring++) {
+    const radius = ring * radialStep;
+    const samples = Math.max(12, Math.round(radius * 8));
+    for (let i = 0; i < samples; i++) {
+      const angle = (i / samples) * Math.PI * 2;
+      const cx = targetX + Math.cos(angle) * radius;
+      const cz = targetZ + Math.sin(angle) * radius;
+      if (!isPointInsideBounds(world, cx, cz) || isPointBlocked(world, cx, cz) !== null) {
+        continue;
+      }
+      if (!sampleGround) return { x: cx, z: cz, y: null };
+      const gy = sampleGround(cx, cz);
+      if (isGroundStepValid(null, gy)) {
+        return { x: cx, z: cz, y: gy };
+      }
+    }
+  }
+  return null;
 }
 
 /** Build a toggleable wireframe debug overlay showing every active collider outline at Y = 0.25m. */
@@ -448,6 +593,7 @@ export function buildColliderDebugGroup(world: CollisionWorld): THREE.Group {
   const polyMat = new THREE.LineBasicMaterial({ color: 0x2563eb });
   const voidMat = new THREE.LineBasicMaterial({ color: 0x16a34a });
   const boundsMat = new THREE.LineBasicMaterial({ color: 0xf59e0b });
+  const trunkMat = new THREE.LineBasicMaterial({ color: 0x7c3aed });
 
   // Bounds loop
   const b = world.bounds;
@@ -468,6 +614,14 @@ export function buildColliderDebugGroup(world: CollisionWorld): THREE.Group {
         new THREE.Vector3(c.minX, y, c.maxZ),
       ];
       group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), boxMat));
+    } else if (c.kind === 'circle') {
+      const segs = 12;
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(c.cx + Math.cos(a) * c.radius, y, c.cz + Math.sin(a) * c.radius));
+      }
+      group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), trunkMat));
     } else {
       const pts = c.outer.map(([px, pz]) => new THREE.Vector3(px, y, pz));
       group.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), polyMat));

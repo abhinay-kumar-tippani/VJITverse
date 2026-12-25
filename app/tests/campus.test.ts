@@ -231,6 +231,14 @@ describe('VJITverse R05 collision and navigation checks', () => {
           true
         );
       }
+      if (a.gateChoices) {
+        for (const c of a.gateChoices) {
+          const ok = isPositionWalkable(world, c.approachWorldXZ[0], c.approachWorldXZ[1]);
+          expect(ok, `HG gate choice ${c.id} at ${c.approachWorldXZ} should be walkable`).toBe(
+            true
+          );
+        }
+      }
     }
 
     // E Block perimeter loop including narrow west lane beside R2
