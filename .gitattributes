@@ -1,0 +1,9 @@
+* text=auto
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.blend binary
+*.glb binary
+*.webp binary
+*.png binary
+*.pdf binary

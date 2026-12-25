@@ -1,0 +1,1438 @@
+{
+  "revision": "05",
+  "source": "assets/r05/VJITverse-Miniature.glb",
+  "glbSHA256": "bcbd2abd52ecccc5f708174ea361fd8efad7916056c4e6c63a8ca70e964f6d18",
+  "metrics": {
+    "rootGroups": 26,
+    "nodes": 185,
+    "meshes": 159,
+    "materials": 72,
+    "primitives": 755,
+    "triangles": 348614,
+    "roadSections": 18
+  },
+  "units": "metres",
+  "axes": {
+    "x": "east",
+    "y": "up",
+    "z": "south",
+    "north": [
+      0,
+      0,
+      -1
+    ],
+    "blenderToGltf": "[Blender X, Blender Z, -Blender Y]"
+  },
+  "conventions": {
+    "identity": "Root key = GLB node extras[Map ID]. The origin is a pivot. It is not necessarily a label or door position.",
+    "coordinates": "Use glTF XYZ as loaded. Local XZ outlines are relative to that group. Road lines, HG openings and HS endpoints are world XZ.",
+    "quality": "All dimensions, outlines, road bends and gate placement distances are estimates. Outlines are planning guides and need checks before collision or navigation use.",
+    "floors": "Counts include the ground storey. Zero-based index 0 is ground.",
+    "roadGeometry": "Road centre lines are simplified guides. Some surfaces overlap at junctions. Use the existing meshes once."
+  },
+  "groups": {
+    "N": {
+      "label": "N Block · North",
+      "category": "academic",
+      "nodeName": "N   |   North Block",
+      "originXYZm": [
+        -33,
+        0,
+        -256.5
+      ],
+      "meshChildren": 6,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.8,
+      "draftWidthM": 44,
+      "draftDepthM": 29,
+      "approxOutlineLocalXZm": [
+        [
+          -22.0,
+          -14.5
+        ],
+        [
+          -13.2,
+          -14.5
+        ],
+        [
+          -13.2,
+          -10.73
+        ],
+        [
+          22.0,
+          -10.73
+        ],
+        [
+          22.0,
+          12.18
+        ],
+        [
+          19.36,
+          14.5
+        ],
+        [
+          -22.0,
+          14.5
+        ]
+      ],
+      "notes": "Facade matches S. Footprint estimated independently."
+    },
+    "S": {
+      "label": "S Block · South",
+      "category": "academic",
+      "nodeName": "S   |   South Block",
+      "originXYZm": [
+        -32.5,
+        0,
+        -174.5
+      ],
+      "meshChildren": 6,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.8,
+      "draftWidthM": 43,
+      "draftDepthM": 25,
+      "approxOutlineLocalXZm": [
+        [
+          -21.5,
+          -12.5
+        ],
+        [
+          21.5,
+          -12.5
+        ],
+        [
+          21.5,
+          12.5
+        ],
+        [
+          -21.5,
+          12.5
+        ]
+      ],
+      "notes": "Facade matches N. Footprint estimated independently."
+    },
+    "C": {
+      "label": "C Block · Central",
+      "category": "academic",
+      "nodeName": "C   |   Central Block",
+      "originXYZm": [
+        -39.5,
+        0,
+        -214.5
+      ],
+      "meshChildren": 7,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.8,
+      "draftWidthM": 35,
+      "draftDepthM": 39,
+      "approxOutlineLocalXZm": [
+        [
+          -17.5,
+          -19.5
+        ],
+        [
+          17.5,
+          -19.5
+        ],
+        [
+          17.5,
+          19.5
+        ],
+        [
+          -17.5,
+          19.5
+        ]
+      ]
+    },
+    "P": {
+      "label": "Central portico",
+      "category": "portico",
+      "nodeName": "P   |   C entrance portico",
+      "originXYZm": [
+        -19,
+        0,
+        -213.5
+      ],
+      "meshChildren": 2,
+      "draftWidthM": 6,
+      "draftDepthM": 13,
+      "approxOutlineLocalXZm": [
+        [
+          -3.0,
+          -6.5
+        ],
+        [
+          3.0,
+          -6.5
+        ],
+        [
+          3.0,
+          6.5
+        ],
+        [
+          -3.0,
+          6.5
+        ]
+      ],
+      "notes": "Check against C if either moves."
+    },
+    "L1": {
+      "label": "C to N bridge",
+      "category": "bridge",
+      "nodeName": "L1   |   C to N  |  upper links",
+      "originXYZm": [
+        -37,
+        0,
+        -238
+      ],
+      "meshChildren": 3,
+      "draftWidthM": 6,
+      "draftDepthM": 8,
+      "approxOutlineLocalXZm": [
+        [
+          -3.0,
+          -4.0
+        ],
+        [
+          3.0,
+          -4.0
+        ],
+        [
+          3.0,
+          4.0
+        ],
+        [
+          -3.0,
+          4.0
+        ]
+      ],
+      "notes": "Decks on the third and fourth storeys only, counting ground as one.",
+      "deckFloorIndices": [
+        2,
+        3
+      ]
+    },
+    "L2": {
+      "label": "S to C bridge",
+      "category": "bridge",
+      "nodeName": "L2   |   S to C  |  upper links",
+      "originXYZm": [
+        -37,
+        0,
+        -191
+      ],
+      "meshChildren": 3,
+      "draftWidthM": 6,
+      "draftDepthM": 8,
+      "approxOutlineLocalXZm": [
+        [
+          -3.0,
+          -4.0
+        ],
+        [
+          3.0,
+          -4.0
+        ],
+        [
+          3.0,
+          4.0
+        ],
+        [
+          -3.0,
+          4.0
+        ]
+      ],
+      "notes": "Decks on the third and fourth storeys only, counting ground as one.",
+      "deckFloorIndices": [
+        2,
+        3
+      ]
+    },
+    "R8": {
+      "label": "A Block",
+      "category": "academic",
+      "nodeName": "R8   |   A Block  |  Library",
+      "originXYZm": [
+        -0.5,
+        0,
+        -57.5
+      ],
+      "meshChildren": 10,
+      "floorsIncludingGround": 3,
+      "assumedStoreyHeightM": 3.75,
+      "draftWidthM": 37,
+      "draftDepthM": 59,
+      "approxOutlineLocalXZm": [
+        [
+          -18.5,
+          -29.5
+        ],
+        [
+          18.5,
+          -29.5
+        ],
+        [
+          18.5,
+          29.5
+        ],
+        [
+          -18.5,
+          29.5
+        ]
+      ],
+      "approxVoidsLocalXZm": [
+        [
+          [
+            -8.51,
+            -17.7
+          ],
+          [
+            8.51,
+            -17.7
+          ],
+          [
+            8.51,
+            17.7
+          ],
+          [
+            -8.51,
+            17.7
+          ]
+        ]
+      ],
+      "notes": "Ground-floor library. Corrugated sheets around an open courtyard. Exact room unknown.",
+      "facilities": [
+        {
+          "name": "Library",
+          "floorIndex": 0,
+          "roomId": null
+        }
+      ]
+    },
+    "R7": {
+      "label": "B Block",
+      "category": "academic",
+      "nodeName": "R7   |   B Block",
+      "originXYZm": [
+        -2.5,
+        0,
+        -96.5
+      ],
+      "meshChildren": 9,
+      "floorsIncludingGround": 5,
+      "assumedStoreyHeightM": 3.75,
+      "draftWidthM": 39,
+      "draftDepthM": 11,
+      "approxOutlineLocalXZm": [
+        [
+          -19.5,
+          -5.5
+        ],
+        [
+          19.5,
+          -5.5
+        ],
+        [
+          19.5,
+          5.5
+        ],
+        [
+          -19.5,
+          5.5
+        ]
+      ]
+    },
+    "R5": {
+      "label": "D Block",
+      "category": "academic",
+      "nodeName": "R5   |   D Block",
+      "originXYZm": [
+        -20,
+        0,
+        -315.5
+      ],
+      "meshChildren": 10,
+      "floorsIncludingGround": 3,
+      "assumedStoreyHeightM": 3.75,
+      "draftWidthM": 46,
+      "draftDepthM": 43,
+      "approxOutlineLocalXZm": [
+        [
+          -8.28,
+          -21.5
+        ],
+        [
+          5.52,
+          -21.5
+        ],
+        [
+          5.52,
+          -16.34
+        ],
+        [
+          14.72,
+          -16.34
+        ],
+        [
+          14.72,
+          -10.32
+        ],
+        [
+          23.0,
+          -10.32
+        ],
+        [
+          23.0,
+          6.02
+        ],
+        [
+          16.1,
+          6.02
+        ],
+        [
+          16.1,
+          16.77
+        ],
+        [
+          11.96,
+          16.77
+        ],
+        [
+          11.96,
+          21.5
+        ],
+        [
+          -8.28,
+          21.5
+        ],
+        [
+          -8.28,
+          17.63
+        ],
+        [
+          -17.48,
+          17.63
+        ],
+        [
+          -17.48,
+          7.74
+        ],
+        [
+          -23.0,
+          7.74
+        ],
+        [
+          -23.0,
+          -7.74
+        ],
+        [
+          -16.56,
+          -7.74
+        ],
+        [
+          -16.56,
+          -15.91
+        ],
+        [
+          -8.28,
+          -15.91
+        ]
+      ],
+      "approxVoidsLocalXZm": [
+        [
+          [
+            -7.82,
+            -7.74
+          ],
+          [
+            7.82,
+            -7.74
+          ],
+          [
+            7.82,
+            7.31
+          ],
+          [
+            -7.82,
+            7.31
+          ]
+        ]
+      ]
+    },
+    "R4": {
+      "label": "E Block",
+      "category": "academic",
+      "nodeName": "R4   |   E Block  |  Auditorium",
+      "originXYZm": [
+        -6.5,
+        0,
+        -360
+      ],
+      "meshChildren": 11,
+      "floorsIncludingGround": 6,
+      "assumedStoreyHeightM": 3.75,
+      "draftWidthM": 89,
+      "draftDepthM": 34,
+      "approxOutlineLocalXZm": [
+        [
+          -44.5,
+          -17.0
+        ],
+        [
+          -3.56,
+          -17.0
+        ],
+        [
+          -3.56,
+          -6.12
+        ],
+        [
+          -14.24,
+          -6.12
+        ],
+        [
+          -14.24,
+          0.68
+        ],
+        [
+          9.79,
+          0.68
+        ],
+        [
+          9.79,
+          -6.12
+        ],
+        [
+          12.46,
+          -6.12
+        ],
+        [
+          12.46,
+          -15.3
+        ],
+        [
+          44.5,
+          -15.3
+        ],
+        [
+          44.5,
+          17.0
+        ],
+        [
+          -44.5,
+          15.3
+        ]
+      ],
+      "notes": "Ground-floor auditorium. Exact room unknown. Road along all four sides.",
+      "facilities": [
+        {
+          "name": "Auditorium",
+          "floorIndex": 0,
+          "roomId": null
+        }
+      ]
+    },
+    "R1": {
+      "label": "Boys’ hostel",
+      "category": "residential",
+      "nodeName": "R1   |   Boys  |  Hostel",
+      "originXYZm": [
+        -97,
+        0,
+        -310
+      ],
+      "meshChildren": 5,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.4,
+      "draftWidthM": 82,
+      "draftDepthM": 20,
+      "approxOutlineLocalXZm": [
+        [
+          -41.0,
+          -10.0
+        ],
+        [
+          41.0,
+          -10.0
+        ],
+        [
+          41.0,
+          10.0
+        ],
+        [
+          -41.0,
+          10.0
+        ]
+      ]
+    },
+    "R2": {
+      "label": "Girls’ hostel",
+      "category": "residential",
+      "nodeName": "R2   |   Girls  |  Hostel",
+      "originXYZm": [
+        -95.5,
+        0,
+        -368
+      ],
+      "meshChildren": 5,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.4,
+      "draftWidthM": 83,
+      "draftDepthM": 22,
+      "approxOutlineLocalXZm": [
+        [
+          -41.5,
+          -11.0
+        ],
+        [
+          41.5,
+          -11.0
+        ],
+        [
+          41.5,
+          11.0
+        ],
+        [
+          -41.5,
+          11.0
+        ]
+      ]
+    },
+    "R3": {
+      "label": "Shared hostel wing",
+      "category": "residential",
+      "nodeName": "R3   |   Shared wing  |  Hostel",
+      "originXYZm": [
+        -120.5,
+        0,
+        -338.5
+      ],
+      "meshChildren": 8,
+      "floorsIncludingGround": 4,
+      "assumedStoreyHeightM": 3.4,
+      "draftWidthM": 35,
+      "draftDepthM": 37,
+      "approxOutlineLocalXZm": [
+        [
+          -17.5,
+          -18.5
+        ],
+        [
+          17.5,
+          -18.5
+        ],
+        [
+          17.5,
+          18.5
+        ],
+        [
+          -17.5,
+          18.5
+        ]
+      ],
+      "notes": "Boys in the south half and girls in the north half.",
+      "splitAtZMetres": -338.5
+    },
+    "HG": {
+      "label": "Hostel wall and two gates",
+      "category": "entrance",
+      "nodeName": "HG   |   Hostel entry wall and twin gates",
+      "originXYZm": [
+        -56,
+        0,
+        -338.5
+      ],
+      "meshChildren": 5,
+      "notes": "The road stays outside the gates. Interior courts have no vehicular roads.",
+      "openingsXZm": {
+        "boys": [
+          -56,
+          -329.75
+        ],
+        "girls": [
+          -56,
+          -347.25
+        ]
+      }
+    },
+    "HS": {
+      "label": "Hostel sheet divider",
+      "category": "partition",
+      "nodeName": "HS   |   Hostel   |   Corrugated sheet partition",
+      "originXYZm": [
+        -79.5,
+        0,
+        -338.5
+      ],
+      "meshChildren": 1,
+      "notes": "Separates two open courtyards from HG to the midpoint of R3.",
+      "endpointsXZm": [
+        [
+          -56,
+          -338.5
+        ],
+        [
+          -103,
+          -338.5
+        ]
+      ]
+    },
+    "K": {
+      "label": "Canteen",
+      "category": "food",
+      "nodeName": "K   |   Canteen   |   Ground only",
+      "originXYZm": [
+        -11,
+        0,
+        -131
+      ],
+      "meshChildren": 9,
+      "floorsIncludingGround": 1,
+      "assumedStoreyHeightM": 4.35,
+      "draftWidthM": 12,
+      "draftDepthM": 48,
+      "approxOutlineLocalXZm": [
+        [
+          -6.0,
+          -24.0
+        ],
+        [
+          6.0,
+          -24.0
+        ],
+        [
+          6.0,
+          24.0
+        ],
+        [
+          -6.0,
+          24.0
+        ]
+      ],
+      "notes": "Single-storey hall next to T."
+    },
+    "R6": {
+      "label": "Readers and Sports Complex",
+      "category": "service",
+      "nodeName": "R6   |   Sports complex north   |   Readers south",
+      "originXYZm": [
+        16,
+        0,
+        -305.5
+      ],
+      "meshChildren": 6,
+      "floorsIncludingGround": 2,
+      "assumedStoreyHeightM": 4.1,
+      "draftWidthM": 20,
+      "draftDepthM": 23,
+      "approxOutlineLocalXZm": [
+        [
+          -10.0,
+          -11.5
+        ],
+        [
+          10.0,
+          -11.5
+        ],
+        [
+          10.0,
+          11.5
+        ],
+        [
+          -10.0,
+          11.5
+        ]
+      ],
+      "notes": "Readers faces south. Sports complex faces north."
+    },
+    "G": {
+      "label": "Central lawn",
+      "category": "landscape",
+      "nodeName": "G   |   Central lawn and stone loop",
+      "originXYZm": [
+        4,
+        0,
+        -214.5
+      ],
+      "meshChildren": 1,
+      "draftWidthM": 28,
+      "draftDepthM": 29,
+      "approxOutlineLocalXZm": [
+        [
+          -8.96,
+          -14.5
+        ],
+        [
+          9.24,
+          -13.63
+        ],
+        [
+          14.0,
+          -8.12
+        ],
+        [
+          13.16,
+          9.57
+        ],
+        [
+          4.48,
+          14.5
+        ],
+        [
+          -6.16,
+          13.63
+        ],
+        [
+          -14.0,
+          7.25
+        ],
+        [
+          -14.0,
+          -8.12
+        ]
+      ]
+    },
+    "Q1": {
+      "label": "Volleyball",
+      "category": "court",
+      "nodeName": "Q1   |   Volleyball   |   north court",
+      "originXYZm": [
+        12.5,
+        0,
+        -259
+      ],
+      "meshChildren": 1,
+      "draftWidthM": 27,
+      "draftDepthM": 24,
+      "approxOutlineLocalXZm": [
+        [
+          -13.5,
+          -12.0
+        ],
+        [
+          13.5,
+          -12.0
+        ],
+        [
+          13.5,
+          12.0
+        ],
+        [
+          -13.5,
+          12.0
+        ]
+      ]
+    },
+    "Q2": {
+      "label": "Kabaddi",
+      "category": "court",
+      "nodeName": "Q2   |   Kabaddi   |   south court",
+      "originXYZm": [
+        11.5,
+        0,
+        -170
+      ],
+      "meshChildren": 1,
+      "draftWidthM": 19,
+      "draftDepthM": 20,
+      "approxOutlineLocalXZm": [
+        [
+          -9.5,
+          -10.0
+        ],
+        [
+          9.5,
+          -10.0
+        ],
+        [
+          9.5,
+          10.0
+        ],
+        [
+          -9.5,
+          10.0
+        ]
+      ]
+    },
+    "T": {
+      "label": "Basketball",
+      "category": "court",
+      "nodeName": "T   |   Basketball",
+      "originXYZm": [
+        14,
+        0,
+        -132.5
+      ],
+      "meshChildren": 1,
+      "draftWidthM": 18,
+      "draftDepthM": 31,
+      "approxOutlineLocalXZm": [
+        [
+          -9.0,
+          -15.5
+        ],
+        [
+          9.0,
+          -15.5
+        ],
+        [
+          9.0,
+          15.5
+        ],
+        [
+          -9.0,
+          15.5
+        ]
+      ]
+    },
+    "BASE": {
+      "label": "Display base and terrain",
+      "category": "terrain",
+      "nodeName": "BASE   |   Presentation plinth",
+      "originXYZm": [
+        0,
+        0,
+        0
+      ],
+      "meshChildren": 1,
+      "notes": "Decorative edge. This does not establish a legal boundary."
+    },
+    "PATH": {
+      "label": "Roads, walks and courtyards",
+      "category": "circulation",
+      "nodeName": "PATH   |   Promenades and roads",
+      "originXYZm": [
+        0,
+        0,
+        0
+      ],
+      "meshChildren": 25
+    },
+    "G0": {
+      "label": "Main gate",
+      "category": "entrance",
+      "nodeName": "G0   |   Main gate   |   Aligned with east avenue",
+      "originXYZm": [
+        33.2,
+        0,
+        0
+      ],
+      "meshChildren": 15,
+      "notes": "Aligned with the only through road past A and B."
+    },
+    "F": {
+      "label": "Bus parking ground",
+      "category": "parking",
+      "nodeName": "F   |   Open ground   |   Bus parking",
+      "originXYZm": [
+        -108,
+        0,
+        -224.5
+      ],
+      "meshChildren": 3,
+      "draftWidthM": 102,
+      "draftDepthM": 135,
+      "approxOutlineLocalXZm": [
+        [
+          -36.0,
+          -67.5
+        ],
+        [
+          48.0,
+          -66.5001
+        ],
+        [
+          51.0,
+          67.5
+        ],
+        [
+          -51.0,
+          64.5
+        ]
+      ],
+      "notes": "Space for parked buses. Bus positions and counts are illustrative."
+    },
+    "TREES": {
+      "label": "Trees and planting",
+      "category": "landscape",
+      "nodeName": "TREES   |   Perimeter trees and shaded avenue",
+      "originXYZm": [
+        0,
+        0,
+        0
+      ],
+      "meshChildren": 5
+    }
+  },
+  "roads": {
+    "east-avenue": {
+      "nodeName": "PATH  /  East avenue",
+      "draftWidthM": 7.86,
+      "lineWorldXZm": [
+        [
+          33.2,
+          7.8
+        ],
+        [
+          33.2,
+          -9.0
+        ],
+        [
+          33.2,
+          -57.5
+        ],
+        [
+          33.2,
+          -104.55
+        ],
+        [
+          33.2,
+          -109
+        ],
+        [
+          34.8,
+          -164
+        ],
+        [
+          36,
+          -242
+        ],
+        [
+          36,
+          -295
+        ],
+        [
+          36,
+          -327
+        ]
+      ]
+    },
+    "canteen-junction": {
+      "nodeName": "PATH  /  B   |   Canteen junction",
+      "draftWidthM": 3.64,
+      "lineWorldXZm": [
+        [
+          33.2,
+          -104.55
+        ],
+        [
+          21.4,
+          -104.55
+        ],
+        [
+          -0.25,
+          -104.55
+        ],
+        [
+          -19.7,
+          -104.55
+        ]
+      ]
+    },
+    "canteen": {
+      "nodeName": "PATH  /  K   |   Canteen drive",
+      "draftWidthM": 4.6,
+      "lineWorldXZm": [
+        [
+          -0.25,
+          -104.55
+        ],
+        [
+          -0.25,
+          -147.8
+        ],
+        [
+          -1.28,
+          -153.35
+        ],
+        [
+          -4.88,
+          -158.65
+        ],
+        [
+          -5.57,
+          -163.8
+        ],
+        [
+          -5.57,
+          -191
+        ]
+      ]
+    },
+    "bus-south": {
+      "nodeName": "PATH  /  S   |   Bus ground entrance",
+      "draftWidthM": 4.29,
+      "lineWorldXZm": [
+        [
+          -4.86,
+          -158.65
+        ],
+        [
+          -19,
+          -158.65
+        ],
+        [
+          -56.8,
+          -158.36
+        ],
+        [
+          -62,
+          -162.7
+        ]
+      ]
+    },
+    "lawn-south": {
+      "nodeName": "PATH  /  Q2   |   South cross road",
+      "draftWidthM": 4.95,
+      "lineWorldXZm": [
+        [
+          35.24,
+          -190.76
+        ],
+        [
+          20.4,
+          -190.76
+        ],
+        [
+          -5.57,
+          -191
+        ]
+      ]
+    },
+    "central-front": {
+      "nodeName": "PATH  /  C   |   Portico frontage",
+      "draftWidthM": 3.6,
+      "lineWorldXZm": [
+        [
+          -5.57,
+          -191
+        ],
+        [
+          -10.97,
+          -196.5
+        ],
+        [
+          -12.63,
+          -200.8
+        ],
+        [
+          -12.63,
+          -227.9
+        ],
+        [
+          -11.15,
+          -232.94
+        ],
+        [
+          -5.54,
+          -238
+        ]
+      ]
+    },
+    "lawn-north": {
+      "nodeName": "PATH  /  Q1   |   North cross road",
+      "draftWidthM": 4.95,
+      "lineWorldXZm": [
+        [
+          36,
+          -238
+        ],
+        [
+          -5.54,
+          -238
+        ]
+      ]
+    },
+    "north-drive": {
+      "nodeName": "PATH  /  N   |   North drive",
+      "draftWidthM": 4.83,
+      "lineWorldXZm": [
+        [
+          -5.54,
+          -238
+        ],
+        [
+          -5.54,
+          -261.4
+        ],
+        [
+          -5.54,
+          -279
+        ]
+      ]
+    },
+    "bus-north": {
+      "nodeName": "PATH  /  N to D   |   Field cross road",
+      "draftWidthM": 5.45,
+      "lineWorldXZm": [
+        [
+          36,
+          -279
+        ],
+        [
+          -5.54,
+          -279
+        ],
+        [
+          -41,
+          -280.2
+        ],
+        [
+          -48.22,
+          -282.26
+        ],
+        [
+          -51.1,
+          -286
+        ],
+        [
+          -53.48,
+          -289.97
+        ],
+        [
+          -63.44,
+          -287.7
+        ]
+      ]
+    },
+    "readers": {
+      "nodeName": "PATH  /  R6   |   Readers forecourt",
+      "draftWidthM": 4.75,
+      "lineWorldXZm": [
+        [
+          16,
+          -279
+        ],
+        [
+          16,
+          -292
+        ]
+      ]
+    },
+    "d-readers-lane": {
+      "nodeName": "PATH  /  D and R6   |   Side lane",
+      "draftWidthM": 2.1,
+      "lineWorldXZm": [
+        [
+          4,
+          -278.9
+        ],
+        [
+          3.78,
+          -298.3
+        ],
+        [
+          4.5,
+          -308.7
+        ],
+        [
+          4.5,
+          -322
+        ],
+        [
+          5.66,
+          -327.6
+        ],
+        [
+          8.1,
+          -330.7
+        ],
+        [
+          36.18,
+          -330.7
+        ]
+      ]
+    },
+    "hostel-approach": {
+      "nodeName": "PATH  /  D   |   Hostel approach",
+      "draftWidthM": 4.24,
+      "lineWorldXZm": [
+        [
+          -51.1,
+          -286
+        ],
+        [
+          -50,
+          -292.9
+        ],
+        [
+          -50,
+          -318.61
+        ],
+        [
+          -51.97,
+          -324.2
+        ],
+        [
+          -52.26,
+          -329.75
+        ],
+        [
+          -52.26,
+          -340.2
+        ]
+      ]
+    },
+    "e-east": {
+      "nodeName": "PATH  /  E   |   East perimeter",
+      "draftWidthM": 4.58,
+      "lineWorldXZm": [
+        [
+          36,
+          -327
+        ],
+        [
+          36.37,
+          -330.7
+        ],
+        [
+          38.46,
+          -334.12
+        ],
+        [
+          41.59,
+          -338.48
+        ],
+        [
+          42.07,
+          -340.2
+        ],
+        [
+          42.07,
+          -377.9
+        ],
+        [
+          40.76,
+          -380.1
+        ],
+        [
+          38.75,
+          -381.23
+        ]
+      ]
+    },
+    "e-north": {
+      "nodeName": "PATH  /  E   |   North perimeter",
+      "draftWidthM": 4.16,
+      "lineWorldXZm": [
+        [
+          38.75,
+          -381.23
+        ],
+        [
+          -49.5,
+          -381.23
+        ],
+        [
+          -51.6,
+          -380.71
+        ],
+        [
+          -52.5,
+          -379.62
+        ]
+      ]
+    },
+    "e-west": {
+      "nodeName": "PATH  /  E   |   West perimeter • narrow lane",
+      "draftWidthM": 2.02,
+      "lineWorldXZm": [
+        [
+          -52.5,
+          -379.62
+        ],
+        [
+          -52.5,
+          -358
+        ],
+        [
+          -52.96,
+          -356
+        ],
+        [
+          -53.49,
+          -347.25
+        ],
+        [
+          -53.43,
+          -343.0
+        ],
+        [
+          -52.26,
+          -340.2
+        ]
+      ]
+    },
+    "e-west-approach": {
+      "nodeName": "PATH  /  E   |   West approach",
+      "draftWidthM": 2.74,
+      "lineWorldXZm": [
+        [
+          -53.49,
+          -347.25
+        ],
+        [
+          -52.96,
+          -356
+        ]
+      ]
+    },
+    "e-south": {
+      "nodeName": "PATH  /  E   |   South perimeter",
+      "draftWidthM": 3.94,
+      "lineWorldXZm": [
+        [
+          -52.26,
+          -340.2
+        ],
+        [
+          -39.2,
+          -340.2
+        ],
+        [
+          -20.85,
+          -340.2
+        ],
+        [
+          20.1,
+          -340.2
+        ],
+        [
+          42.07,
+          -340.2
+        ]
+      ]
+    },
+    "outside-hostel-wall": {
+      "nodeName": "PATH  /  Hostels   |   Street outside gates",
+      "draftWidthM": 4.01,
+      "lineWorldXZm": [
+        [
+          -52.26,
+          -329.75
+        ],
+        [
+          -52.26,
+          -340.2
+        ],
+        [
+          -53.43,
+          -343.0
+        ],
+        [
+          -53.49,
+          -347.25
+        ]
+      ]
+    }
+  },
+  "excludedFromCampus": [
+    "J",
+    "Y",
+    "R9",
+    "R10",
+    "R11",
+    "R12",
+    "R13"
+  ]
+}
