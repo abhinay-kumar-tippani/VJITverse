@@ -9,6 +9,8 @@ export interface PlayerPose {
   pitch: number;
 }
 
+export type SpeedMode = 'explore' | 'fast';
+
 export interface WalkController {
   camera: THREE.PerspectiveCamera;
   getPose: () => PlayerPose;
@@ -19,6 +21,11 @@ export interface WalkController {
   clearInput: () => void;
   setCollisionWorld: (world: CollisionWorld) => void;
   setTouchMove: (right: number, forward: number) => void;
+  setSpeedMode: (mode: SpeedMode) => void;
+  getSpeedMode: () => SpeedMode;
+  step: (forward: number, right: number, distanceM?: number) => boolean;
+  turn: (deltaYawRad: number) => void;
+  lookPitch: (deltaPitchRad: number) => void;
   setPreviewFov: (fovDeg: number | null) => void;
   getPreviewFov: () => number | null;
   releasePointerLock: () => void;
@@ -29,6 +36,7 @@ export interface WalkController {
 
 const EYE_HEIGHT_M = 1.6;
 const WALK_FOV_DEG = 58;
+const EXPLORE_SPEED_MPS = 1.8;
 const WALK_SPEED_MPS = 9.0;
 const SPRINT_SPEED_MPS = 17.0;
 const KEY_TURN_SPEED = 1.65; // rad/s
@@ -44,7 +52,7 @@ function isInteractiveOrUiTarget(target: EventTarget | null): boolean {
   if (INTERACTIVE_TAGS.has(target.tagName) || target.isContentEditable) return true;
   if (
     target.closest(
-      '[role="dialog"], [role="menu"], [role="listbox"], .side-panel, .info-card, .settings-box, .hud-top, .overview-layer'
+      '[role="dialog"], [role="menu"], [role="listbox"], .vj-sheet, .vj-toolbar, .side-panel, .info-card, .settings-box, .hud-top, .overview-layer, .tap-pad'
     )
   ) {
     return true;
@@ -58,7 +66,8 @@ export function createWalkController(
   initialWorld: CollisionWorld,
   sampleGround: GroundSampler,
   onPointerLockChange?: (locked: boolean) => void,
-  onFirstMoveOrInput?: () => void
+  onFirstMoveOrInput?: () => void,
+  onCameraChange?: () => void
 ): WalkController {
   let world = initialWorld;
   let enabled = false;
@@ -68,6 +77,7 @@ export function createWalkController(
   let lastPointerY = 0;
   let dragPointerId: number | null = null;
   let previewFov: number | null = null;
+  let speedMode: SpeedMode = 'fast';
 
   const keys = new Set<string>();
   let touchRight = 0;
@@ -164,10 +174,12 @@ export function createWalkController(
 
   const onMouseMove = (e: MouseEvent) => {
     if (!enabled || !pointerLocked) return;
+    if (e.movementX === 0 && e.movementY === 0) return;
     clearPreviewFovIfActive();
     yaw -= e.movementX * MOUSE_SENS;
     pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch - e.movementY * MOUSE_SENS));
     applyCamera();
+    onCameraChange?.();
     onFirstMoveOrInput?.();
   };
 
@@ -194,13 +206,13 @@ export function createWalkController(
     const dy = e.clientY - lastPointerY;
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
-    if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
-      clearPreviewFovIfActive();
-      onFirstMoveOrInput?.();
-    }
+    if (dx === 0 && dy === 0) return;
+    clearPreviewFovIfActive();
     yaw -= dx * DRAG_SENS;
     pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch - dy * DRAG_SENS));
     applyCamera();
+    onCameraChange?.();
+    onFirstMoveOrInput?.();
   };
 
   const onPointerUpOrCancel = (e: PointerEvent) => {
@@ -279,9 +291,53 @@ export function createWalkController(
       touchRight = Math.max(-1, Math.min(1, right));
       touchForward = Math.max(-1, Math.min(1, forward));
     },
+    setSpeedMode: (mode: SpeedMode) => {
+      speedMode = mode;
+    },
+    getSpeedMode: () => speedMode,
+    step: (forward: number, right: number, distanceM = 1.4) => {
+      if (!enabled) return false;
+      const mag = Math.hypot(forward, right);
+      if (mag < 0.01) return false;
+      clearPreviewFovIfActive();
+      const nf = forward / mag;
+      const nr = right / mag;
+      const sinY = Math.sin(yaw);
+      const cosY = Math.cos(yaw);
+      const dx = (-sinY * nf + cosY * nr) * distanceM;
+      const dz = (-cosY * nf - sinY * nr) * distanceM;
+      const res = resolveMove(world, x, z, dx, dz, sampleGround);
+      if (res.x !== x || res.z !== z) {
+        x = res.x;
+        z = res.z;
+        if (res.y !== null) groundY = res.y;
+        applyCamera();
+        onCameraChange?.();
+        onFirstMoveOrInput?.();
+        return true;
+      }
+      return false;
+    },
+    turn: (deltaYawRad: number) => {
+      if (!enabled || !Number.isFinite(deltaYawRad) || deltaYawRad === 0) return;
+      clearPreviewFovIfActive();
+      yaw += deltaYawRad;
+      applyCamera();
+      onCameraChange?.();
+      onFirstMoveOrInput?.();
+    },
+    lookPitch: (deltaPitchRad: number) => {
+      if (!enabled || !Number.isFinite(deltaPitchRad) || deltaPitchRad === 0) return;
+      clearPreviewFovIfActive();
+      pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch + deltaPitchRad));
+      applyCamera();
+      onCameraChange?.();
+      onFirstMoveOrInput?.();
+    },
     setPreviewFov: (fovDeg: number | null) => {
       previewFov = fovDeg !== null && Number.isFinite(fovDeg) ? fovDeg : null;
       applyFov();
+      onCameraChange?.();
     },
     getPreviewFov: () => previewFov,
     releasePointerLock: () => {
@@ -296,12 +352,12 @@ export function createWalkController(
       let moved = false;
 
       // Keyboard turning (Q/E)
-      let turn = 0;
-      if (keys.has('KeyQ')) turn += 1;
-      if (keys.has('KeyE')) turn -= 1;
-      if (turn !== 0) {
+      let turnDir = 0;
+      if (keys.has('KeyQ')) turnDir += 1;
+      if (keys.has('KeyE')) turnDir -= 1;
+      if (turnDir !== 0) {
         clearPreviewFovIfActive();
-        yaw += turn * KEY_TURN_SPEED * clampedDt;
+        yaw += turnDir * KEY_TURN_SPEED * clampedDt;
         moved = true;
       }
 
@@ -319,7 +375,8 @@ export function createWalkController(
         const nf = mag > 1 ? fwd / mag : fwd;
         const nr = mag > 1 ? right / mag : right;
         const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight');
-        const speed = (sprinting ? SPRINT_SPEED_MPS : WALK_SPEED_MPS) * clampedDt;
+        const baseSpeed = speedMode === 'explore' ? EXPLORE_SPEED_MPS : WALK_SPEED_MPS;
+        const speed = (sprinting ? SPRINT_SPEED_MPS : baseSpeed) * clampedDt;
 
         // Forward vector for yaw=0 is (0, 0, -1)
         const sinY = Math.sin(yaw);
@@ -338,6 +395,7 @@ export function createWalkController(
 
       if (moved) {
         applyCamera();
+        onCameraChange?.();
         onFirstMoveOrInput?.();
       }
       return moved;

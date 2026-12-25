@@ -1,0 +1,270 @@
+/* Scoped VJITverse design tokens and controls (adapted from design/ui-kit.css). */
+#ui-root.vj-ui {
+  --vj-surface: #102435;
+  --vj-surface-glass: rgba(16, 36, 53, 0.9);
+  --vj-muted: #c6d6e2;
+  --vj-ink: #f8fbff;
+  --vj-action: #be123c;
+  --vj-hover: #9f1239;
+  --vj-selected: #174b55;
+  --vj-selected-accent: #91e4d2;
+  --vj-focus: #fcd34d;
+  --vj-quiet: #223b4d;
+  --vj-stroke: #728795;
+  --vj-unit: 4px;
+  --vj-tap: 44px;
+  --vj-inset: 16px;
+  --vj-safe-bottom: max(var(--vj-inset), env(safe-area-inset-bottom, 0px));
+  --vj-safe-top: max(var(--vj-inset), env(safe-area-inset-top, 0px));
+  --vj-safe-left: max(var(--vj-inset), env(safe-area-inset-left, 0px));
+  --vj-safe-right: max(var(--vj-inset), env(safe-area-inset-right, 0px));
+  --vj-toolbar-h: 60px;
+  color: var(--vj-ink);
+  font: 400 1rem/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.vj-ui :is(.vj-btn, .vj-row, .vj-field, .vj-sheet, .vj-toolbar, .vj-chip) {
+  pointer-events: auto;
+}
+
+.vj-ui :is(.vj-btn, .vj-row, .vj-field, .vj-chip) {
+  color: var(--vj-ink);
+  font: inherit;
+  min-inline-size: var(--vj-tap);
+  min-block-size: var(--vj-tap);
+  border: 1px solid var(--vj-stroke);
+  padding: 8px 12px;
+  background: var(--vj-surface-glass);
+  border-radius: 10px;
+}
+
+.vj-ui .vj-btn {
+  font-weight: 650;
+  font-size: 0.9rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.vj-ui .vj-btn:hover:not(:disabled) {
+  background: #1a374e;
+}
+
+.vj-ui .vj-btn[data-primary] {
+  background: var(--vj-action);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.vj-ui .vj-btn[data-primary]:hover:not(:disabled) {
+  background: var(--vj-hover);
+}
+
+.vj-ui .vj-btn[data-quiet] {
+  background: rgba(16, 36, 53, 0.78);
+  border-color: rgba(198, 214, 226, 0.45);
+}
+
+.vj-ui .vj-btn:disabled {
+  background: var(--vj-quiet);
+  color: var(--vj-muted);
+  cursor: default;
+  opacity: 0.72;
+}
+
+.vj-ui .vj-btn.full {
+  inline-size: 100%;
+}
+
+.vj-ui .vj-chip {
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  background: rgba(34, 59, 77, 0.9);
+  white-space: nowrap;
+}
+
+.vj-ui .vj-chip:hover {
+  background: #2b4960;
+}
+
+.vj-ui .vj-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  inline-size: 100%;
+  text-align: start;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(114, 135, 149, 0.45);
+}
+
+.vj-ui .vj-row:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.vj-ui .vj-row.supporting {
+  padding-inline-start: 18px;
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vj-ui .vj-field {
+  inline-size: 100%;
+  background: #0b1b29;
+  font-size: 0.95rem;
+}
+
+.vj-ui .vj-field::placeholder,
+.vj-ui .vj-meta {
+  color: var(--vj-muted);
+}
+
+.vj-ui .vj-meta {
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
+.vj-ui :is(.vj-btn, .vj-row, .vj-chip):is([aria-current='true'], [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--vj-selected);
+  border-color: var(--vj-selected-accent);
+  box-shadow: inset 4px 0 var(--vj-selected-accent);
+  font-weight: 700;
+}
+
+.vj-ui :is(button, input, select, summary, [tabindex], a):focus-visible {
+  outline: 3px solid var(--vj-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px #101b2a;
+}
+
+.vj-ui .vj-toolbar {
+  position: fixed;
+  top: var(--vj-safe-top);
+  left: var(--vj-safe-left);
+  right: var(--vj-safe-right);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: nowrap;
+  z-index: 20;
+}
+
+.vj-ui .vj-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vj-ui .vj-sheet {
+  position: fixed;
+  top: calc(var(--vj-safe-top) + var(--vj-toolbar-h) - 4px);
+  right: var(--vj-safe-right);
+  bottom: auto;
+  inline-size: min(368px, calc(100vw - var(--vj-safe-left) - var(--vj-safe-right)));
+  max-height: calc(100vh - var(--vj-safe-top) - var(--vj-safe-bottom) - var(--vj-toolbar-h));
+  max-height: calc(100dvh - var(--vj-safe-top) - var(--vj-safe-bottom) - var(--vj-toolbar-h));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--vj-surface);
+  border: 1px solid rgba(114, 135, 149, 0.55);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(0, 19, 31, 0.52);
+  z-index: 30;
+  overflow: hidden;
+}
+
+.vj-ui .vj-sheet-left {
+  right: auto;
+  left: var(--vj-safe-left);
+}
+
+.vj-ui .vj-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  scroll-padding: 12px;
+}
+
+.vj-ui .vj-sheet h2 {
+  margin: 0;
+  font: 700 1.15rem/1.25 system-ui, sans-serif;
+}
+
+.vj-ui .vj-sheet [data-footer] {
+  flex-shrink: 0;
+}
+
+.vj-ui :is(.vj-sheet, .vj-toolbar, .vj-row, .vj-btn)[hidden],
+.vj-ui .vj-sheet.hidden {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  #ui-root.vj-ui {
+    --vj-inset: 10px;
+    --vj-toolbar-h: 56px;
+  }
+  .vj-ui .vj-toolbar .vj-btn {
+    font-size: 0.82rem;
+    padding-inline: 9px;
+  }
+  .vj-ui .vj-toolbar {
+    gap: 4px;
+  }
+  .vj-ui .vj-toolbar-group {
+    gap: 4px;
+  }
+  .vj-ui .vj-sheet,
+  .vj-ui .vj-sheet-left {
+    top: auto;
+    left: var(--vj-safe-left);
+    right: var(--vj-safe-right);
+    bottom: var(--vj-safe-bottom);
+    inline-size: auto;
+    max-height: min(60dvh, calc(100dvh - var(--vj-safe-top) - var(--vj-safe-bottom) - var(--vj-toolbar-h)));
+  }
+}
+
+@media (max-width: 350px) {
+  .vj-ui .vj-toolbar .vj-btn {
+    font-size: 0.78rem;
+    padding-inline: 7px;
+  }
+}
+
+@media (max-height: 500px) {
+  .vj-ui .vj-sheet,
+  .vj-ui .vj-sheet-left {
+    top: calc(var(--vj-safe-top) + var(--vj-toolbar-h) - 6px);
+    bottom: var(--vj-safe-bottom);
+    left: auto;
+    right: var(--vj-safe-right);
+    inline-size: min(360px, calc(100vw - var(--vj-safe-left) - var(--vj-safe-right)));
+    max-height: calc(100dvh - var(--vj-safe-top) - var(--vj-safe-bottom) - var(--vj-toolbar-h));
+    padding: 10px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vj-ui *,
+  .vj-ui *::before,
+  .vj-ui *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

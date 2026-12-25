@@ -156,3 +156,112 @@ Canonical `SHA256SUMS.txt` check: all 7 tracked files (`assets/r05/VJITverse-Min
 - **Live blocked-GLB / WebGL-unavailable / context-loss Retry test** — UI Retry focus is implemented, full manual offline/context-loss check deferred to Prompt 02/03 (`UX-11`).
 - **Missing `/favicon.ico` 404** — harmless dev/preview browser console 404 on first load (no app/JS errors).
 - **Out of scope for Prompt 01 (deferred to Prompts 02–04)** — overview marker clustering (`UX-01`), searchable directory/aliases (`UX-15`), student-friendly map codes & copy (`UX-16`, `UX-17`, `UX-27`), map zoom/fit (`UX-18`), orientation/help/controls polish (`UX-19`–`UX-24`, `UX-28`, `UX-29`), idle rendering invalidation (`UX-25`), and realism pilot (`UX-26`).
+
+---
+
+## Prompt 02 (Wayfinding UI) & Prompt 03 (Verification) Pass (`himanshu/wayfinding-02-verify-03`)
+
+Date: 2026-12-25  
+Base commit: `24f7053` (`main`, Prompt 01 repairs deployed)  
+Local branch: `himanshu/wayfinding-02-verify-03` (not pushed, not deployed, Prompt 04 not started, 3D campus assets untouched)
+
+### Files Added / Changed Under `app/`
+- `app/src/places.ts` *(new)* — standalone editorial catalog for all 23 IDs (from `design/places.json`), `PLACE_GROUPS`, compact map marks (`<= 4` chars for narrow badges), `normalizeSearchText` (case/punctuation/curly-apostrophe insensitive), ranked `scorePlaceMatch` (ID, resolved name, baseline label, facilities, aliases, group, summary), and static `FALLBACK_DIRECTORY_RECORDS` for offline/no-WebGL lookup.
+- `app/src/layout-markers.ts` *(new)* — deterministic screen-space marker clustering adapted from `design/layout-markers.ts`, supporting `44×44` badges on narrow viewports and measured pill widths (`min 44×44`) on desktop, reserving the labelled `You` arrow rect and safe toolbar/bottom-bar insets, emitting anchor coordinates for SVG leader lines.
+- `app/src/ui-kit.css` *(new)* — scoped `#ui-root.vj-ui` tokens, `44px` minimum hit areas, two-tone focus ring (`#fcd34d` + `#101b2a` halo), non-color `[aria-pressed]`/`[aria-current]` teal left-bar state, `100dvh` safe-area sheets, short-landscape and `320px` sizing, and `prefers-reduced-motion: reduce`.
+- `app/src/overview.ts` — inset-aware `fitBounds`, `resetFit`, `zoomBy` (`1×–8×`), `panByScreen`, and `focusWorldXZ` while preserving north-right (`up = (-1, 0, 0)`) and leaving walk pose untouched.
+- `app/src/walk.ts` — added `setSpeedMode('explore' | 'fast')` (`1.8 m/s` vs `9.0 m/s`, `Shift` sprint `17.0 m/s`), tap alternatives (`step`, `turn`, `lookPitch`), and `onCameraChange` callback for immediate demand-driven render wakeup.
+- `app/src/scene.ts` — demand-driven rendering (`needsWalkRender`, `idleFramesSkipped`, `walkFramesRendered`, `overviewFramesRendered`, `lastRenderMs`, `movingFps` only when moving; pauses behind entry dialog and stationary views), `webglcontextlost`/`webglcontextrestored` recovery listeners, named loading stages with `null` indeterminate fraction for unknown length, student-friendly error messages without raw paths, and overview zoom/pan/focus/inset methods.
+- `app/src/anchors.ts` — exposed `facilityNames`, `facilities`, and `baselineLabel` on `ResolvedAnchor` so search and override renaming stay synchronized.
+- `app/scripts/stage.mjs` — `sanitizeRuntimeOverrides` now also validates `baseRevision` and `Map ID` keys against `campus/r05.json` before whitelisting runtime fields (`label`, `originXYZm`, `widthM`, `depthM`, stripping `source`).
+- `app/index.html` — title updated to `VJITverse — Explore VJIT`, inline SVG data-URL favicon added (removes `/favicon.ico` 404), `#ui-root.vj-ui` scope applied.
+- `app/src/main.ts` — loads `ui-kit.css` after `style.css`, wires `onContextLost`/`onContextRestored`, maps WebGL/GLB errors to friendly copy, exposes `getPerfStats`, `setMode`, `zoomMap`, `focusMapPlace`, `fitMap` on `window.__vjitverse`.
+- `app/src/ui.ts` & `app/src/style.css` — full Prompt 02 UI preserving all Prompt 01 repairs:
+  - Entry modal: `Explore VJIT`, concise exterior-only scope line, indeterminate progress bar when unknown length, `Start at Main Gate` + `Find a place` (works independently of GLB and WebGL, falling back through `anchors` → `r05.json` → `FALLBACK_DIRECTORY_RECORDS`), `Retry 3D` with visible focus, `webglcontextlost` recovery banner.
+  - Top bar: 4 crisp `44px` single-row controls (`Map` / `Back to walk`, `Places`, `More`, `Main gate`) fitting `320×568` with zero wrap/overflow.
+  - Searchable directory: labelled `Find a place` input, `Clear`, category chips (`All`, `Campus`, `Academic`, `Sports`, `Hostels`), grouped `<ul><li><button>` rows rendered via `textContent`, `HS`/`R3` nested as `.supporting` items under `Hostels`, empty state + `Clear search` (fixed `.empty-state[hidden]` CSS), query/category/scroll/focus preserved on `Back`.
+  - Concise Details card: resolved name heading (no `R8 —`), `"3 floors including ground"` (no internal `index 0`), single facility line + `"Room to be confirmed."`, primary rose `View <Name>`, `HG` two-gate chooser, `HS`/`R3` link to `HG`, and `Show on map` button.
+  - Clustered Campus Map: SVG leader lines for displaced markers/clusters, labelled `You` player arrow reserved from overlap, `cluster` chooser sheet, bottom `+`/`−`/`Fit` + `N → · W ↑` legend bar, drag pan when zoomed in, `All places` fallback if `listOnly` triggers.
+  - `More` sheet: mode-specific `Help & controls` (reopenable), `Graphics & diagnostics` (`Performance`, `Balanced`, `Detailed shadows` with safe `localStorage` persistence, `Reset saved settings`, and collapsed `<details>` `Developer diagnostics` auto-open only with `?debug=1`), `Slow inspection speed` toggle (`1.8 m/s` vs `9 m/s`), `Step & look buttons` toggle (`44×44` tap pad), and `About VJITverse` (holds `Revision 05` notice).
+- `app/tests/wayfinding.test.ts` *(new)* — 5 tests covering 23-ID alignment, search/aliases/typos/curly apostrophes/IDs/empty queries, `layoutMarkers` determinism & zero overlap across all 5 viewports, `overview` zoom/focus/resetFit, and `sanitizeRuntimeOverrides` rejecting stale revision/unknown IDs while stripping `source`.
+
+### Commands Run & Outcomes
+```powershell
+git switch -c himanshu/wayfinding-02-verify-03
+node C:/Users/cadet/OneDrive/Desktop/VJITverse-Review-Kit/qa/layout-test.mjs .
+# Output: 320x568: 6, 390x844: 6, 844x390: 16, 1366x768: 23, 1536x735: 23 targets, no intersection
+
+cd app
+npm run stage         # pass — GLB SHA-256 verified: bcbd2abd52ec…, 26 groups, 18 roads
+npm run typecheck     # pass — tsc --noEmit (0 errors)
+npm test              # pass — 3 files, 24/24 passed (campus: 11, wayfinding: 5, glb-repair: 8)
+$env:VITE_BASE='/vjitverse/'; npm run build   # pass — /vjitverse/assets/index-*.js & .css emitted
+Remove-Item Env:VITE_BASE; npm run build      # pass — dist/index.html (1.11 kB), CSS (15.20 kB), JS (660.57 kB)
+```
+Canonical file hashes (`SHA256SUMS.txt`): all 7 tracked files match (`True`).  
+Bundle leak scan (`Main-gate.webp`, `.blend`, `.pdf`, `review-only`, `VJITverse-Review-Kit`, local paths): **0 real leaks** (only Three.js `this.blending` / `gl.BLEND` identifiers matched `.blend` substring).  
+Console errors on default build: **0** (inline SVG favicon eliminated `/favicon.ico` 404).
+
+### DOM Marker Geometry Check (`qa/marker-check.mjs` logic in live Chromium)
+| Viewport (CSS px) | Visible targets | IDs covered | Intersections | Center blocked | Outside | Below 44 px | Header height | Horiz. overflow |
+| --- | ---: | ---: | --- | --- | --- | --- | ---: | --- |
+| `320×568` (mobile+touch) | 5 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+| `390×844` (mobile+touch) | 6 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+| `844×390` (landscape+touch) | 9 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+| `683×384` (200% zoom sim.) | 9 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+| `1366×768` (desktop) | 22 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+| `1536×735` (desktop) | 21 | 23/23 | `[]` | `[]` | `[]` | `[]` | `44 px` | `false` |
+
+### Idle Rendering & Walking Benchmark (Local Dev PC Chromium — NOT target 8 GB laptop)
+Viewport: `1366×768`, DPR `1` (Conservative/Performance), `1`–`1.5` (Balanced/Shadows). Route: G0 (`Z 8.0`) walking straight north (`KeyW`, `50` animation frames).
+- **Idle behind Entry dialog**: `walkFramesRendered` stayed fixed at `2` over 600 ms (`idleFramesSkipped`: `819 → 855`, `isIdleSettled: true`, `movingFps: null`).
+- **Idle after Enter (`G0`)**: `walkFramesRendered` stayed fixed at `3` over 400 ms (`idleFramesSkipped` +24).
+- **Immediate wake on tap control**: `tap-fwd` + `tap-up` moved `Z` by `-1.4 m`, `pitch` by `+0.14 rad`, and rendered immediately (`framesDelta: +1`).
+- **Walking samples (`50` frames, `G0 → Z ~0.5`)**:
+  - `Performance` (`conservative`, DPR ≤ 1, no shadows): `movingFps: 60`, median `16.7 ms`, p95 `16.8 ms`, `lastRenderMs: 4.3 ms`, `732` calls, `330,774` triangles.
+  - `Balanced` (`balanced`, DPR ≤ 1.5, no shadows): `movingFps: 60`, median `16.7 ms`, p95 `16.8 ms`, `lastRenderMs: 9.0 ms`, `732` calls, `330,774` triangles.
+  - `Detailed shadows` (`shadows`, DPR ≤ 1.5, 2048 px soft shadow map): `movingFps: 59`, median `16.7 ms`, p95 `16.8 ms`, `lastRenderMs: 9.4 ms` (initial shadow-map build `103.6 ms`), `732` calls, `330,774` triangles.
+
+*(Limitation: sustained 3×60-second walk benchmark on the target 8 GB integrated-graphics laptop and physical phone FPS/battery tests remain pending.)*
+
+### Full UX Status Matrix (UX-01 to UX-30, excluding Prompt 04 UX-26)
+| ID | Status | Evidence |
+| --- | --- | --- |
+| UX-01 | Pass (live DOM) | Zero intersections at `320`, `390`, `683` (200%), `844`, `1366`, `1536 px`; all 23 IDs reachable via clusters |
+| UX-02 | Pass (Prompt 01 + re-check) | Single `activePanel`; Visit/Map/Main gate close panels & clear selection |
+| UX-03 | Pass (Prompt 01) | `R4`, `C`, `P` signs & approaches clear on desktop and portrait |
+| UX-04 | Pass (Prompt 01) | `HG` two-gate chooser; `R1`/`R2` face transformed `HG` openings; `HS`/`R3` link to `HG` |
+| UX-05 | Pass (Prompt 01 + live) | `inert` background, Tab trap, `Find a place` exit, visible `Retry 3D` focus |
+| UX-06 | Pass (Prompt 01 + live) | `Space` activates buttons once; `KeyW` while `#btn-more` focused left `Z=8.0` unchanged |
+| UX-07 | Pass (Prompt 01 + live) | `<ul><li><button>`, `Back` restored query `"Library"` and focus on `R8` |
+| UX-08 | Pending physical phone | Verified under emulated touch; two-finger walk+look and OS `pointercancel` need real device |
+| UX-09 | Pass (GLB tests) | `sampleGround` + `MAX_STEP_M = 0.45` stop before bevels/voids across straight, diagonal, sprint |
+| UX-10 | Pass (GLB + live) | Both `R8` fixtures idempotent, synced labels, fallback recovery, extreme width disables Visit |
+| UX-11 | Pass (live fault injection) | Blocked GLB & simulated missing WebGL both show friendly error, working `Find a place` (`Library`→`A Block`, `Auditorium`→`E Block`), and clean `Retry 3D` (`4` HUD buttons, `7` sheets, `26` roots) |
+| UX-12 | Pass (Prompt 01) | Unified `G0` pose (`z: 8, pitch: 0.31`); `112°` portrait preview + `Walk view` |
+| UX-13 | Pass (Prompt 01) | All 20 direct visits + 2 `HG` gate choices verified visually; `F` clear of fence post |
+| UX-14 | Pass (GLB tests) | `G0` rear columns (`Z -6.8`) & all 246 trunks block/slide; all 18 roads clear |
+| UX-15 | Pass (live + test) | `Library`→`R8`, `auditorium`→`R4`, `Readers`/`Sports Complex`→`R6`, unknown→empty state + `Clear search` |
+| UX-16 | Pass (live) | Friendly labels (`A`, `B`, `E`, `Gate`, `Food`, `Lawn`, `Readers`, etc.), IDs searchable, `HS`/`R3` nested |
+| UX-17 | Pass (live) | No `index 0` or redundant facility text; `Library` & `Room to be confirmed.` appear once each |
+| UX-18 | Pass (live + test) | Inset-fit, `+`/`−`/`Fit`, `focusMapPlace('C', 2.8)` exposes `C`, `Back to walk` preserves exact walk pose |
+| UX-19 | Pass (live) | Arrival cue clears on walk away; labelled `You` arrow clear of all markers |
+| UX-20 | Pass (live) | Mode-specific `Help & controls` in `More` covers Walk (keys/mouse/touch) and Map |
+| UX-21 | Pass (live) | `320×568`, `390×844`, `844×390`, `683×384` (200% zoom): single-row `44px` header, zero horizontal scroll |
+| UX-22 | Pass (live) | `Explore (1.8 m/s)` / `Fast (9 m/s)` toggle + `44×44` tap pad (`tap-fwd`, `tap-up` moved `-1.4 m` / `+0.14 rad`) |
+| UX-23 | Pass (live) | `Performance`/`Balanced`/`Detailed shadows` radios, `localStorage` persistence, `Reset saved settings`, collapsed diagnostics by default |
+| UX-24 | Pass (live) | Named loading stages, indeterminate bar for unknown length, early `Find a place` works on failure |
+| UX-25 | Pass (live dev PC) | Idle rendering stops (`walkFramesRendered` flat), first tap wakes immediately; 8 GB laptop sustained test pending |
+| UX-26 | Deferred (Prompt 04) | Realism pilot not started |
+| UX-27 | Pass (live) | `Explore VJIT`, exterior-only notice, `Start at Main Gate`, `Find a place`; revision moved to `About` |
+| UX-28 | Pass (live) | One rose primary action per panel, teal left-bar pressed/current states, two-tone amber+navy focus ring |
+| UX-29 | Pass (live) | In-memory `R8.label = "A <Block> & Lab"` rendered literally across row, card, marker `aria-label`, and collider labels; zero HTML injection |
+| UX-30 | Pass (GLB test) | Omitted `Map ID` on real R05 GLB recovers via `userData.name`, indexes 26 unique roots, rejects duplicate & unknown roots |
+
+### Release Decisions (Prompt 03)
+1. **Faculty Demo Readiness — READY WITH HARDWARE CAVEATS (Conditional Go).**
+   - All software/UX/accessibility/collision/error-fallback/build checks pass cleanly (`24/24` tests, `0` console errors, `0` marker overlaps across all 6 tested sizes, verified subpath and default builds, clean `dist/`).
+   - **Open caveats before live sign-off:** test physical phone two-finger touch & OS gestures (`UX-08`), run the 3×60-second walk benchmark on the target 8 GB integrated-graphics laptop (`UX-25`), and run a quick real screen-reader pass (NVDA/VoiceOver).
+   - **Repository privacy flag for Abhinay (no Git history/visibility altered):** `origin` (`github.com/abhinay-kumar-tippani/VJITverse`) was noted as public in the review kit and contains `reference/Main-gate.webp` (marked private in `docs/BRIEF.md`), `reference/VJITverse-Review.pdf`, and `source/r05/VJITverse-Miniature.blend` in existing history. Resolve repository visibility/permissions before adding faculty drawings.
+2. **Phase 4 Gate Realism Pilot (`04-REALISM-PILOT.md`) — HOLD until target hardware baseline + Abhinay/Himanshu UX acceptance.**
+   - Do not start Prompt 04 yet. Once the 8 GB laptop baseline is recorded (`732` draw calls / `330k–341k` triangles in Performance) and the team accepts Prompts 01–03 navigation, start the Main Gate → A Block pilot on a separate branch.

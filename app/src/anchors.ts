@@ -58,7 +58,10 @@ export interface ResolvedAnchor {
   relatedPlaceId?: string;
   floorsIncludingGround?: number;
   deckFloorIndices?: number[];
+  facilityNames: string[];
+  facilities: { name: string; floorIndex: number; roomId: string | null }[];
   facilitiesText: string;
+  baselineLabel: string;
   notes?: string;
   featured: boolean;
 }
@@ -631,6 +634,7 @@ export function resolveAnchors(
             .join('; ')
         : 'Interiors pending approved drawings';
 
+    const baseDef = state.register.groups[def.id];
     out.push({
       id: grp.id,
       label: grp.label,
@@ -647,7 +651,10 @@ export function resolveAnchors(
       relatedPlaceId: def.relatedPlaceId,
       floorsIncludingGround: grp.floorsIncludingGround,
       deckFloorIndices: grp.deckFloorIndices,
+      facilityNames: grp.facilities.map((f) => f.name),
+      facilities: grp.facilities,
       facilitiesText,
+      baselineLabel: baseDef?.label ?? grp.label,
       notes: grp.notes,
       featured: Boolean(def.featured),
     });

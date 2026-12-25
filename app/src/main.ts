@@ -1,7 +1,8 @@
 import './style.css';
+import './ui-kit.css';
 import { resolveAnchors } from './anchors';
 import { checkJoinWarnings } from './campus';
-import { CampusSceneApp, createCampusSceneApp } from './scene';
+import { CampusSceneApp, PerfStats, createCampusSceneApp } from './scene';
 import { createUI } from './ui';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -20,10 +21,14 @@ declare global {
         rootCount: number;
         pose: { x: number; y: number; z: number; yaw: number; pitch: number };
         fov: number;
+        zoom: number;
+        speedMode: string;
+        preset: string;
         draws: { calls: number; triangles: number };
         activePanel: string;
         selectedId: string | null;
       } | null;
+      getPerfStats: () => PerfStats | null;
       applyOverrides: (raw: unknown) => {
         warnings: string[];
         anchorsCount: number;
@@ -35,6 +40,10 @@ declare global {
       getColliderLabels: (groupId: string) => string[];
       visitAnchor: (id: string, gate?: 'boys' | 'girls') => { ok: boolean; reason?: string };
       resetToG0: () => { ok: boolean; reason?: string };
+      setMode: (mode: 'walk' | 'overview') => void;
+      zoomMap: (factor: number) => void;
+      focusMapPlace: (id: string, zoom?: number) => boolean;
+      fitMap: () => void;
     };
   }
 }
@@ -48,15 +57,17 @@ async function boot() {
     activeApp = null;
   }
 
-  ui.setLoading('Starting VJITverse…', 0.02);
+  ui.setLoading('Checking campus register…', null);
 
   try {
     const app = await createCampusSceneApp(canvas, {
       onProgress: (label, frac) => ui.setLoading(label, frac),
-      onFps: (fps) => ui.updateFps(fps),
+      onFps: (fps, stateLabel) => ui.updateFps(fps, stateLabel),
       onPointerLockChange: (locked) => ui.setPointerLocked(locked),
       onOverviewRender: () => ui.updateOverviewProjection(),
       onFirstMoveOrInput: () => ui.onWalkInput(),
+      onContextLost: () => ui.setContextLost(true, () => void boot()),
+      onContextRestored: () => ui.setContextLost(false, () => void boot()),
     });
     activeApp = app;
     ui.attachApp(app);
@@ -71,11 +82,15 @@ async function boot() {
               rootCount: activeApp.campus.rootById.size,
               pose: activeApp.walk.getPose(),
               fov: activeApp.walk.camera.fov,
+              zoom: activeApp.overview.getZoom(),
+              speedMode: activeApp.walk.getSpeedMode(),
+              preset: activeApp.lighting.getPreset(),
               draws: activeApp.getDrawCallStats(),
               activePanel: ui.getActivePanel(),
               selectedId: ui.getSelectedId(),
             }
           : null,
+      getPerfStats: () => (activeApp ? activeApp.getPerfStats() : null),
       applyOverrides: (raw: unknown) => {
         if (!activeApp) throw new Error('App not loaded yet.');
         const res = activeApp.applyOverridesAndRebuild(raw);
@@ -118,11 +133,26 @@ async function boot() {
           : [],
       visitAnchor: (id: string, gate?: 'boys' | 'girls') => ui.visitAnchor(id, gate),
       resetToG0: () => ui.resetToG0(),
+      setMode: (mode) => ui.setMode(mode),
+      zoomMap: (factor) => {
+        activeApp?.zoomOverview(factor);
+        ui.updateOverviewProjection();
+      },
+      focusMapPlace: (id, zoom) => ui.focusMapPlace(id, zoom),
+      fitMap: () => {
+        activeApp?.resetOverviewFit();
+        ui.updateOverviewProjection();
+      },
     };
   } catch (err) {
-    const msg =
-      err instanceof Error ? err.message : 'Unable to load the campus scene.';
-    ui.setError(msg, () => {
+    const rawMsg =
+      err instanceof Error ? err.message : 'The 3D tour couldn’t load. You can still look up places.';
+    const friendly = /webgl/i.test(rawMsg)
+      ? '3D graphics are unavailable in this browser or device. You can still search and browse campus places.'
+      : rawMsg.includes('couldn’t load')
+        ? rawMsg
+        : 'The 3D tour couldn’t load. You can still look up places.';
+    ui.setError(friendly, () => {
       void boot();
     });
   } finally {

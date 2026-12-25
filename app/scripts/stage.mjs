@@ -24,12 +24,24 @@ function readJson(filePath) {
 
 const RUNTIME_OVERRIDE_FIELDS = ['label', 'originXYZm', 'widthM', 'depthM'];
 
-export function sanitizeRuntimeOverrides(rawOverrides) {
+export function sanitizeRuntimeOverrides(rawOverrides, register) {
+  if (!rawOverrides || typeof rawOverrides !== 'object' || Array.isArray(rawOverrides)) {
+    throw new Error('Overrides file must be a JSON object.');
+  }
+  if (register && rawOverrides.baseRevision !== register.revision) {
+    throw new Error(
+      `Overrides baseRevision "${String(rawOverrides.baseRevision)}" does not match register revision "${register.revision}".`
+    );
+  }
   const cleanGroups = {};
-  const srcGroups = rawOverrides && typeof rawOverrides === 'object' && rawOverrides.groups && typeof rawOverrides.groups === 'object'
-    ? rawOverrides.groups
-    : {};
+  const srcGroups =
+    rawOverrides.groups && typeof rawOverrides.groups === 'object' && !Array.isArray(rawOverrides.groups)
+      ? rawOverrides.groups
+      : {};
   for (const [id, entry] of Object.entries(srcGroups)) {
+    if (register && !register.groups?.[id]) {
+      throw new Error(`Unsupported Map ID "${id}" in overrides during staging.`);
+    }
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const cleanEntry = {};
     for (const field of RUNTIME_OVERRIDE_FIELDS) {
@@ -40,7 +52,7 @@ export function sanitizeRuntimeOverrides(rawOverrides) {
     cleanGroups[id] = cleanEntry;
   }
   return {
-    baseRevision: rawOverrides?.baseRevision,
+    baseRevision: rawOverrides.baseRevision,
     groups: cleanGroups,
   };
 }
@@ -120,7 +132,7 @@ function runStage() {
     excludedFromCampus: register.excludedFromCampus,
   };
 
-  const runtimeOverrides = sanitizeRuntimeOverrides(overrides);
+  const runtimeOverrides = sanitizeRuntimeOverrides(overrides, register);
 
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
