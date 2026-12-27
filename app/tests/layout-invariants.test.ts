@@ -11,7 +11,7 @@ import {
   indexCampusRoots,
 } from '../src/campus';
 import { createPlazaPilot, ePiers, plazaTread } from '../src/pilot-plaza';
-import { coverPlan, doorInReach } from '../src/entrances';
+import { coverPlan, doorInReach, shedWall } from '../src/entrances';
 import { canPlaceOutside, collectPilotGroundMeshes, createGroundSampler } from '../src/scene';
 import { ANCHOR_DEFS } from '../src/anchors';
 import {
@@ -314,8 +314,10 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
       const paint = roots.get('K')!.getObjectByName('K____Sides_and_clerestories_1') as THREE.Mesh;
       expect((paint.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xffffff);
       const roof = new THREE.Box3().setFromObject(changes.cover);
-      expect(roof.max.z).toBeCloseTo(-317.61, 2);
-      expect(roof.min.z).toBeCloseTo(-342.47, 2);
+      expect(roof.max.z).toBeCloseTo(shedWall.start, 2);
+      expect(roof.min.z).toBeCloseTo(shedWall.end, 2);
+      expect(roof.max.x).toBeCloseTo(shedWall.face, 3);
+      expect(roof.min.x).toBeGreaterThan(44);
       // Check the actual road meshes, rather than the outlines of their
       // combined bounding boxes, at the two measured intersections.
       for (const [pattern, x, z] of [
@@ -331,7 +333,8 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
         expect(cast.intersectObjects(meshes, false)).toHaveLength(0);
       }
       const cover = coverPlan(campus)!;
-      expect(Math.max(...cover.path.map((p) => p[0]))).toBeGreaterThan(cover.x + 1.9);
+      for (const [x] of cover.path) expect(x + 1.585).toBeCloseTo(shedWall.face);
+      expect(cover.posts).toHaveLength(8);
       const canteen = roots.get('K')!;
       for (const name of ['K____Removable_sheet_roof_4', 'K____VJIT___CANTEEN__type']) {
         expect(canteen.getObjectByName(name)?.visible, name).toBe(false);
@@ -345,15 +348,8 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
       expect(door(18.64, -347.87, -Math.PI / 2)).toBeUndefined();
       expect(door(13.5, -62.8, Math.PI)).toBeUndefined();
       const routes: [number, number][][] = [
-        // Use the actual "Walk to E Block" start one metre clear of the
-        // Sports wall. The roof overhang itself terminates on the building.
-        [
-          [cover.x, cover.start - 1],
-          ...cover.path.slice(1, -1),
-          [cover.centre(cover.end + 1), cover.end + 1],
-          [18.64, -341],
-          [18.64, -347.87],
-        ],
+        [[14.1, -318.61], [14.1, -341], [18.64, -341], [18.64, -347.87]],
+        [[cover.centre(), -317], [cover.centre(), -330.9]],
         [
           [33.2, -57.5],
           [13.5, -57.5],
@@ -388,6 +384,8 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
         for (const x of [20.45, 21.4]) expect(canPlaceOutside(live, ground, x, -40, 0, 0)).toBe(false);
         for (const [x, z] of cover.posts) expect(canPlaceOutside(live, ground, x, z, 0, 0)).toBe(false);
         for (const [x, z] of [
+          ...[7.32, 11.13, 21.17, 26.16].map(x => [x, -326.45]),
+          [12.82, -319.41], [15.38, -319.41],
           [13.5, -61.45],
           [22.55, -347.87],
         ])
@@ -400,7 +398,7 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
         for (const [x, z, dx, dz] of [
           [13.5, -61.45, 0, -1],
           [22.55, -347.87, 1, 0],
-          [14.1, -319.41, 2, 0],
+          [45.6, -320, 2, 0],
         ])
           expect(resolveMove(live, x, z, dx, dz, ground).blocked).toBe(true);
         for (const [x, z, dx, dz, distance] of [

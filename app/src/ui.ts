@@ -12,7 +12,7 @@ import {
 } from './places';
 import { CampusSceneApp } from './scene';
 import { roomKeys, recordedRooms, isRecorded, type ViewId } from './recorded-rooms';
-import { coverPlan, doorInReach, entrances } from './entrances';
+import { doorInReach, entrances } from './entrances';
 import { localToWorldXZ } from './campus';
 
 const placePreviews: Record<string, [ViewId, string][]> = {
@@ -1323,8 +1323,11 @@ export function createUI(root: HTMLElement): UIController {
         if (!app) return;
         const campus = app.campus;
         if (item.id === 'R6') {
-          const plan = coverPlan(campus);
-          if (plan) executeVisitPose(plan.x, plan.start - 1, 0, 0.065, 'the Sports Complex');
+          const sports = campus.rootById.get('R6');
+          if (sports) {
+            const [x, z] = localToWorldXZ(sports, -1.9, -13.11);
+            executeVisitPose(x, z, 0, 0.065, 'the Sports Complex');
+          }
         } else {
           const isA = item.id === 'R8';
           const p = isA ? entrances.R8 : entrances.R4;

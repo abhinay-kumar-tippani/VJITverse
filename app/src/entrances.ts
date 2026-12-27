@@ -33,30 +33,20 @@ export function entranceOutline(id: string, outline: XZ[]): XZ[] {
   return [...outline.slice(0, index), ...notch, ...outline.slice(index)];
 }
 
-// The northbound approach runs west of both tree beds. Span the two roads
-// without posts on either carriageway. Re-evaluate the ends after overrides.
+// Illustrative stretch of outer wall beside the avenue, in TREES coordinates.
+export const shedWall = { face: 47.22, start: -316, end: -331.5, thickness: 0.36 };
+
 export function coverPlan(campus: CampusState) {
-  const sports = campus.rootById.get('R6'),
-    e = campus.rootById.get('R4');
-  if (!sports || !e) return;
-  const [x, start] = localToWorldXZ(sports, -1.9, -12.11);
-  const [, end] = localToWorldXZ(e, 20.6, 17.53);
-  if (start <= end) return;
-  // Bend across the lane toward the gap between the two plaza planters.
-  // Interpolate the lateral offset, preserving both endpoint ties.
-  const centre = (z: number) => x + 2.1 * Math.max(0, Math.min(1, (start - z - 7.2) / 8.26, (z - end) / 5.8));
-  const stations = [start - 1.8, start - 7.2, end + 9.4, end + 5.8]
-    .filter((z) => z > end && z < start && Math.abs(z + 330.7) > 1.5 && Math.abs(z + 340.2) > 2.5)
-    .sort((a, b) => b - a);
-  const path: XZ[] = [start, ...stations, end].map((z) => [centre(z), z]);
-  const posts: XZ[] = stations.flatMap(
-    (z) =>
-      [
-        [centre(z) - 1.28, z],
-        [centre(z) + 1.28, z],
-      ] as XZ[]
-  );
-  return { x, start, end, posts, path, centre };
+  const root = campus.rootById.get('TREES');
+  if (!root) return;
+  const { face, start, end } = shedWall;
+  const x = face - 1.585; // outer edge of the roof fascia
+  const path = [start, end].map(z => localToWorldXZ(root, x, z));
+  const posts: XZ[] = [];
+  for (const z of [start - 0.55, start - 5.35, end + 5.35, end + 0.55]) {
+    posts.push(localToWorldXZ(root, x - 1.28, z), localToWorldXZ(root, face - 0.13, z));
+  }
+  return { path, posts, centre: () => path[0][0] };
 }
 
 // Subtract a box in root coordinates from the flat-shaded R05 architectural

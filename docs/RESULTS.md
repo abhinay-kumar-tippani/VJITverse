@@ -346,3 +346,9 @@ The 46 changes are mapped to their audit IDs in [the campus audit record](../upd
 - Chromium with software WebGL loaded the 26 groups and checked 28 search inputs. All 37 separate views passed step, reverse, far limit and reset checks. Keyboard and emulated touch at 390 × 844 exercised both door actions in both modes. Each exit restored pose and focus. The two prop-top probes and a non-finite yaw were rejected without changing the pose.
 - During the browser checks, eight pilot toggles alternated between 902 and 925 draw calls at the gate without growth. The first long session timed out taking a map screenshot. A fresh graphics run completed the map capture, zoom from 1 to 2.2 and fit to 1, all three graphics presets and the older paint comparison followed by reset, with no console errors.
 - Physical phone and 8 GB laptop frame rates remain unmeasured. A visual review of a model cannot verify site dimensions, access rules or present-day departmental assignments. See the eight outstanding evidence questions in the change record.
+
+## Sports Complex and E Block correction • 28 December 2026
+
+Removed both red screens and their colliders. The plaza crossing stays open. The shed now touches a short section of outer wall beside the avenue. Its position and length are estimates pending an on-site reference.
+
+The production build passed. All eight layout tests passed against the checksum-verified R05 model, including the former screen positions, the wall and shed, the plaza crossing and all road guides. No visual browser review was performed.

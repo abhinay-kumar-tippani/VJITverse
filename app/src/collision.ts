@@ -282,7 +282,7 @@ export function buildCollisionWorld(
       );
   }
   for (const [x, z] of coverPlan(state)?.posts ?? []) {
-    colliders.push(makeBoxCollider('R6', 'Covered walkway post', [x - 0.13, z - 0.13], [x + 0.13, z + 0.13]));
+    colliders.push(makeBoxCollider('TREES', 'Boundary shed post', [x - 0.13, z - 0.13], [x + 0.13, z + 0.13]));
   }
   for (const side of [-1, 1]) {
     const e = state.rootById.get('R4'),

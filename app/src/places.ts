@@ -188,7 +188,7 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
       'covered walkway',
     ],
     summary:
-      'Facing Readers, the Health Center is on your left. The covered walkway at the back of the Sports Complex leads to E Block.',
+      'Facing Readers, the Health Center is on your left. Cross the open plaza behind the Sports Complex to reach E Block. The shed is along the outer boundary wall.',
     action: 'view',
     relatedIds: [],
   },

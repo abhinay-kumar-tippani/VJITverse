@@ -30,7 +30,7 @@ export function installCampusDetails(campus: CampusState) {
   const cube = new THREE.BoxGeometry();
   const matte = new THREE.MeshStandardMaterial({ roughness: 0.84 });
   const cover = new THREE.Group();
-  cover.name = 'Sports Complex to E Block';
+  cover.name = 'East boundary shed';
   function group(parent: THREE.Object3D, name: string) {
     const g = new THREE.Group();
     parent.add(g);
@@ -281,27 +281,15 @@ export function installCampusDetails(campus: CampusState) {
   }
 
   addSiteFinishes(campus, group, parts, board, cleanup);
-  const direction = board(cover, 'E Block approach', ['Main grille  →'], 0, 0, 0, 2.38, 0.54);
   let span: THREE.InstancedMesh | undefined;
   function refreshCover() {
     span?.removeFromParent();
     span?.dispose();
     span = undefined;
     const plan = coverPlan(campus);
-    direction.visible = Boolean(plan);
     if (!plan) return;
     const { posts, centre, path } = plan;
     const { box, finish, put } = parts(cover);
-    // Keep the sign attached to the crossbeam nearest the building.
-    direction.visible = posts.length > 0;
-    if (posts.length) {
-      const beam = Math.min(...posts.map(([, pz]) => pz));
-      const x = centre(beam);
-      box(navy, x, 4.04, beam, 2.44, 0.58, 0.07);
-      direction.position.set(x, 4.04, beam + 0.04);
-    }
-    // Shear each roof run along its slope in plan. End faces remain
-    // transverse, giving a common seam at every station.
     for (let i = 1; i < path.length; i++) {
       const [x0, z0] = path[i - 1],
         [x1, z1] = path[i];
@@ -339,7 +327,7 @@ export function installCampusDetails(campus: CampusState) {
     for (const [px, pz] of posts) {
       box(steel, px, 2.3, pz, 0.13, 4.6, 0.13);
       box(0xaaa692, px, 0.31, pz, 0.26, 0.62, 0.26);
-      if (px < centre(pz)) box(steel, centre(pz), 4.41, pz, 3.03, 0.23, 0.14);
+      if (px < centre()) box(steel, centre() + 0.08, 4.41, pz, 2.88, 0.23, 0.14);
     }
     span = finish('Covered walkway');
     cover.updateMatrixWorld(true);
