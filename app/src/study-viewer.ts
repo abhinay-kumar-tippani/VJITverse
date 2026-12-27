@@ -1,8 +1,19 @@
 import * as THREE from 'three';
-import { buildStudy, enabledStudies, studies, type StudyId } from './studies';
+import { buildStudy, enabledStudies, studies } from './studies';
 import './study-viewer.css';
+import {
+  viewParent,
+  relatedViews,
+  recordedInfo,
+  extraViews,
+  isRecorded,
+  isExtra,
+  clampView,
+  stairRise,
+  type ViewId,
+} from './recorded-rooms';
 
-export function openStudies(root: HTMLElement, onExit: () => void, initial?: StudyId): HTMLDialogElement {
+export function openStudies(root: HTMLElement, onExit: () => void, initial?: ViewId): HTMLDialogElement {
   const choices = studies.filter(([id]) => enabledStudies[id]);
   if (!choices.length) throw new Error('No previews enabled');
   const dialog = document.createElement('dialog');
@@ -16,6 +27,7 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
     </header>
     <div class="study-view">
       <div class="study-badge"></div>
+      <select class="related-view" aria-label="Related views"></select>
       <div class="study-hint">Drag to look around <span> · W / S to move · Arrow keys to look</span></div>
     </div>
     <footer>
@@ -28,7 +40,8 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
     </footer>`;
   const select = dialog.querySelector('select')!;
   choices.forEach(([id, title]) => select.add(new Option(title, id)));
-  if (initial && choices.some(([id]) => id === initial)) select.value = initial;
+  if (initial) select.value = viewParent(initial);
+  const related = dialog.querySelector<HTMLSelectElement>('.related-view')!;
   const view = dialog.querySelector<HTMLElement>('.study-view')!;
   const back = dialog.querySelector<HTMLButtonElement>('[data-back]')!;
   const forward = dialog.querySelector<HTMLButtonElement>('[data-next]')!;
@@ -42,7 +55,7 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
   canvas.setAttribute('aria-label', '3D view. W and S move along the aisle. Arrow keys look around.');
   view.prepend(canvas);
   let current: ReturnType<typeof buildStudy> | undefined;
-  let selection = choices[0];
+  let selection: readonly [ViewId, string, string, number, number, number] = choices[0];
   let distance = 0,
     pitch = 0,
     yaw = 0;
@@ -50,13 +63,17 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
   function draw() {
     frame = 0;
     if (!current || !dialog.open) return;
-    camera.position.set(0, selection[0] === 'palms' ? 6.6 : 1.57, -distance);
+    camera.position.set(
+      0,
+      selection[0] === 'palms' ? 6.6 : 1.57 + (selection[0] === 'stairs' ? stairRise(distance) : 0),
+      -distance
+    );
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
     renderer.render(current.scene, camera);
   }
   function refresh() {
     const [, , , near, far] = selection;
-    distance = THREE.MathUtils.clamp(distance, near, far);
+    distance = clampView(distance, near, far);
     pitch = THREE.MathUtils.clamp(pitch, -1.28, 1.18);
     back.disabled = distance <= near;
     forward.disabled = distance >= far;
@@ -84,17 +101,29 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
     yaw = 0;
     refresh();
   }
-  function switchView() {
+  function switchView(requested?: ViewId) {
+    const base = choices[select.selectedIndex];
+    const options = relatedViews.filter((id) => viewParent(id) === base[0]);
+    related.replaceChildren(new Option(base[0] === 'sports' ? 'Ground floor' : base[1], base[0]));
+    for (const id of options) {
+      const text = isRecorded(id) ? recordedInfo(id)[0] : extraViews[id][0];
+      related.add(new Option(text, id));
+    }
+    related.hidden = options.length === 0;
+    if (requested) related.value = requested;
+    const id = (related.value || base[0]) as ViewId;
+    if (options.length && id === base[0] && base[0] !== 'sports')
+      related.options[0].text = 'More views (' + options.length + ')';
+
     current?.dispose();
-    selection = choices[select.selectedIndex];
+    if (isRecorded(id)) selection = [id, ...recordedInfo(id)];
+    else if (isExtra(id)) selection = [id, ...extraViews[id]];
+    else selection = base;
     current = buildStudy(selection[0]);
     canvas.setAttribute('aria-description', selection[1] + '. ' + selection[2]);
     info.textContent = selection[2];
     badge.textContent =
-      String(select.selectedIndex + 1).padStart(2, '0') +
-      ' / ' +
-      choices.length +
-      '   ·   Separate model';
+      String(select.selectedIndex + 1).padStart(2, '0') + ' / ' + choices.length + '   ·   Separate model';
     renderer.shadowMap.needsUpdate = true;
     resetView();
   }
@@ -102,7 +131,14 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
     distance += dir * Math.min(1, (selection[4] - selection[3]) / 6);
     refresh();
   }
-  select.addEventListener('change', () => { switchView(); canvas.focus(); });
+  related.onchange = () => {
+    switchView(related.value as ViewId);
+    canvas.focus();
+  };
+  select.addEventListener('change', () => {
+    switchView();
+    canvas.focus();
+  });
   reset.onclick = resetView;
   back.onclick = () => move(-1);
   forward.onclick = () => move(1);
@@ -110,16 +146,20 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
   exit.onclick = () => dialog.close();
   // A drag immediately before rotation can suppress the next compatibility click.
   // Consume only a completed single-finger tap ending inside this button.
-  exit.addEventListener('touchend', (event) => {
-    if (event.touches.length || event.changedTouches.length !== 1) return;
-    const touch = event.changedTouches[0];
-    if (!exit.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
-    if (event.cancelable) event.preventDefault();
-    exit.click();
-  }, { passive: false });
+  exit.addEventListener(
+    'touchend',
+    (event) => {
+      if (event.touches.length || event.changedTouches.length !== 1) return;
+      const touch = event.changedTouches[0];
+      if (!exit.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
+      if (event.cancelable) event.preventDefault();
+      exit.click();
+    },
+    { passive: false }
+  );
   dialog.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.target === select || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target === select || e.target === related || e.altKey || e.ctrlKey || e.metaKey) return;
     switch (e.code) {
       case 'KeyW':
         move(1);
@@ -175,7 +215,7 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
   try {
     root.append(dialog);
     dialog.showModal();
-    switchView();
+    switchView(initial);
     resize();
     observer.observe(view);
     canvas.focus();
@@ -189,7 +229,7 @@ export function openStudies(root: HTMLElement, onExit: () => void, initial?: Stu
       dispose();
       onExit();
     },
-    { once: true },
+    { once: true }
   );
   return dialog;
 }

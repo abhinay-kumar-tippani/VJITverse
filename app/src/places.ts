@@ -1,3 +1,5 @@
+import { recordedRooms, roomKeys } from './recorded-rooms';
+
 export type PlaceGroup = 'Campus' | 'Academic' | 'Sports' | 'Hostels';
 export type PlaceAction = 'view' | 'choose-gate' | 'related';
 
@@ -37,7 +39,7 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
     group: 'Academic',
     mapText: 'A',
     compactMark: 'A',
-    aliases: ['library', 'reference section', 'a block', 'block a'],
+    aliases: ['library', 'reference section', 'Examination Section', 'a block', 'block a'],
     summary: 'Enter from the avenue and turn right for the library.',
     action: 'view',
     relatedIds: [],
@@ -47,7 +49,24 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
     group: 'Academic',
     mapText: 'B',
     compactMark: 'B',
-    aliases: ['b block', 'block b', 'B-401', 'B-402', 'B-001', 'B401', 'B402', 'B001', 'drafting room', 'U2'],
+    aliases: [
+      'b block',
+      'block b',
+      'B-401',
+      'B-402',
+      'B-001',
+      'B401',
+      'B402',
+      'B001',
+      'drafting room',
+      'U2',
+      'Engineering Workshop',
+      'Workshop landing',
+      'B-201 A',
+      'B-201 B',
+      'B201A',
+      'B201B',
+    ],
     summary: 'B-001 is in B Block. The fourth-floor drafting rooms are B-401 and B-402, in that order.',
     action: 'view',
     relatedIds: [],
@@ -87,8 +106,18 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
     group: 'Academic',
     mapText: 'S',
     compactMark: 'S',
-    aliases: ['south', 'south block', 's block', 'block s', 'CSE', 'AI ML', 'Information Technology', 'Computer Science and Engineering'],
-    summary: 'Facing the entrance, ComputerScience and Engineering (Artificial Intelligence & Machine Learning) is on the left and Information Technology on the right.',
+    aliases: [
+      'south',
+      'south block',
+      's block',
+      'block s',
+      'CSE',
+      'AI ML',
+      'Information Technology',
+      'Computer Science and Engineering',
+    ],
+    summary:
+      'Facing the entrance, ComputerScience and Engineering (Artificial Intelligence & Machine Learning) is on the left and Information Technology on the right.',
     action: 'view',
     relatedIds: [],
   },
@@ -147,8 +176,19 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
     group: 'Campus',
     mapText: 'Readers',
     compactMark: 'Shop',
-    aliases: ['shop', 'readers', 'sports complex', 'sports', 'Health Center', 'Health Centre', 'clinic', 'covered walkway'],
-    summary: 'Facing Readers, the Health Center is on your left. The covered walkway at the back of the Sports Complex leads to E Block.',
+    aliases: [
+      'shop',
+      'readers',
+      'sports complex',
+      'sports',
+      'recreation',
+      'Health Center',
+      'Health Centre',
+      'clinic',
+      'covered walkway',
+    ],
+    summary:
+      'Facing Readers, the Health Center is on your left. The covered walkway at the back of the Sports Complex leads to E Block.',
     action: 'view',
     relatedIds: [],
   },
@@ -157,7 +197,18 @@ export const PLACES_CATALOG: Readonly<Record<string, PlaceMeta>> = {
     group: 'Academic',
     mapText: 'E',
     compactMark: 'E',
-    aliases: ['auditorium', 'e block', 'block e'],
+    aliases: [
+      'auditorium',
+      'lift',
+      'stairs',
+      'IT-B',
+      'DLD',
+      'ECA',
+      'ESD',
+      'ECE library',
+      'e block',
+      'block e',
+    ],
     summary: 'Go through the main grille and turn right for the auditorium.',
     action: 'view',
     relatedIds: [],
@@ -264,6 +315,7 @@ export function normalizeSearchText(raw: string): string {
     .replace(/[\u2018\u2019\u201a\u201b]/g, "'")
     .replace(/[\u2013\u2014]/g, ' ')
     .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b([be])\s*(\d{3})/g, '$1$2')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -293,6 +345,11 @@ export function scorePlaceMatch(item: SearchablePlace, rawQuery: string): number
   const mapNorm = meta ? normalizeSearchText(meta.mapText) : '';
   const groupNorm = normalizeSearchText(item.group);
   const aliases = (item.aliases ?? meta?.aliases ?? []).map(normalizeSearchText);
+  for (const k of roomKeys) {
+    const [host, code, label] = recordedRooms[k];
+    if (host === item.id)
+      aliases.push(...[code, label, code + ' ' + label, ...label.split(' · ')].map(normalizeSearchText));
+  }
   const facNames = (item.facilityNames ?? []).map(normalizeSearchText);
   const facText = item.facilitiesText ? normalizeSearchText(item.facilitiesText) : '';
   const sumNorm = normalizeSearchText(item.summary ?? meta?.summary ?? '');

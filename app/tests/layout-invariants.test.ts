@@ -11,7 +11,8 @@ import {
   indexCampusRoots,
 } from '../src/campus';
 import { createPlazaPilot, ePiers, plazaTread } from '../src/pilot-plaza';
-import { collectPilotGroundMeshes, createGroundSampler } from '../src/scene';
+import { coverPlan, doorInReach } from '../src/entrances';
+import { canPlaceOutside, collectPilotGroundMeshes, createGroundSampler } from '../src/scene';
 import { ANCHOR_DEFS } from '../src/anchors';
 import {
   FALLBACK_DIRECTORY_RECORDS,
@@ -243,26 +244,35 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
     const ground = createGroundSampler([roots.get('BASE')!,roots.get('PATH')!], samples, () => true, () => []);
     try {
       pilot.setEnabled(true);
-      const live = buildCollisionWorld(state, {includePlazaPilotColliders:true});
+      const live = buildCollisionWorld(state, { includePlazaPilotColliders: true });
       expect(lane.geometry).toBe(originalGeometry);
-      expect(lane.material).not.toBe(original);
-      expect((lane.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xb95e4a);
+      // Red paving belongs only around the pedestrian edges, never on the road.
+      expect(lane.material).toBe(original);
+      expect((lane.material as THREE.MeshStandardMaterial).color.getHex()).not.toBe(0xb95e4a);
       expect(ePiers(roots.get('R4')!)).toHaveLength(30);
-      for (const [id,count] of [['R5',369],['R6',130],['R4',8]] as const) {
+      for (const [id, count] of [
+        ['R5', 369],
+        ['R6', 130],
+        ['R4', 8],
+      ] as const) {
         const detail = roots.get(id)!.getObjectByName(id + ' plaza details') as THREE.InstancedMesh;
         expect(detail.count).toBe(count);
         expect(detail.visible).toBe(true);
       }
-      for(const [x,z,dir] of [[-21.38,-337.9,1],[16,-317.9,1],[16,-293,-1]]) {
-        expect(ground(x,z)).toBeCloseTo(.295,2);
-        expect(resolveMove(live,x,z,0,.18*dir,ground).blocked).toBe(true);
-        expect(resolveMove(live,x,z,0,-.18*dir,ground).blocked).toBe(false);
+      for (const [x, z, dir] of [
+        [-21.38, -337.9, 1],
+        [16, -317.9, 1],
+        [16, -293, -1],
+      ]) {
+        expect(ground(x, z)).toBeCloseTo(0.295, 2);
+        expect(resolveMove(live, x, z, 0, 0.18 * dir, ground).blocked).toBe(true);
+        expect(resolveMove(live, x, z, 0, -0.18 * dir, ground).blocked).toBe(false);
       }
       pilot.setEnabled(false);
       expect(lane.material).toBe(original);
       expect(roots.get('R4')!.getObjectByName('R4 plaza details')!.visible).toBe(false);
       pilot.setEnabled(true);
-      expect(roots.get('R5')!.children.filter(o=>o.name==='R5 plaza details')).toHaveLength(1);
+      expect(roots.get('R5')!.children.filter((o) => o.name === 'R5 plaza details')).toHaveLength(1);
     } finally {
       pilot.dispose();
     }
@@ -320,7 +330,30 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
         const cast = new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
         expect(cast.intersectObjects(meshes, false)).toHaveLength(0);
       }
+      const cover = coverPlan(campus)!;
+      expect(Math.max(...cover.path.map((p) => p[0]))).toBeGreaterThan(cover.x + 1.9);
+      const canteen = roots.get('K')!;
+      for (const name of ['K____Removable_sheet_roof_4', 'K____VJIT___CANTEEN__type']) {
+        expect(canteen.getObjectByName(name)?.visible, name).toBe(false);
+      }
+      const door = (x: number, z: number, yaw: number, pitch = 0) =>
+        doorInReach(campus, { x, z, yaw, pitch });
+      expect(door(13.5, -61.45, 0)).toBe('library');
+      expect(door(22.55, -347.87, -Math.PI / 2)).toBe('auditorium');
+      expect(door(13.5, -61.45, Math.PI)).toBeUndefined();
+      expect(door(22.55, -347.87, -Math.PI / 2, 1)).toBeUndefined();
+      expect(door(18.64, -347.87, -Math.PI / 2)).toBeUndefined();
+      expect(door(13.5, -62.8, Math.PI)).toBeUndefined();
       const routes: [number, number][][] = [
+        // Use the actual "Walk to E Block" start one metre clear of the
+        // Sports wall. The roof overhang itself terminates on the building.
+        [
+          [cover.x, cover.start - 1],
+          ...cover.path.slice(1, -1),
+          [cover.centre(cover.end + 1), cover.end + 1],
+          [18.64, -341],
+          [18.64, -347.87],
+        ],
         [
           [33.2, -57.5],
           [13.5, -57.5],
@@ -352,6 +385,13 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
           collectPilotGroundMeshes(roots),
           () => on
         );
+        for (const x of [20.45, 21.4]) expect(canPlaceOutside(live, ground, x, -40, 0, 0)).toBe(false);
+        for (const [x, z] of cover.posts) expect(canPlaceOutside(live, ground, x, z, 0, 0)).toBe(false);
+        for (const [x, z] of [
+          [13.5, -61.45],
+          [22.55, -347.87],
+        ])
+          expect(canPlaceOutside(live, ground, x, z, 0, 0)).toBe(true);
         for (const points of routes) {
           walkPolyline(live, ground, [...points, ...points.slice(0, -1).reverse()], 0.18, 'approach');
         }

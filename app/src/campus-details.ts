@@ -1,3 +1,4 @@
+import { addSiteFinishes } from './site-finishes';
 import * as THREE from 'three';
 import type { CampusState } from './campus';
 import { coverPlan, doorX, entrances, innerEnd, sideHalf, trimBox, turnDepth } from './entrances';
@@ -58,7 +59,10 @@ export function installCampusDetails(campus: CampusState) {
       parent.add(inst);
       return inst;
     }
-    return { box, finish };
+    function put(color: number, matrix: THREE.Matrix4) {
+      list.push([matrix, new THREE.Color(color)]);
+    }
+    return { box, finish, put };
   }
 
   function board(
@@ -276,6 +280,7 @@ export function installCampusDetails(campus: CampusState) {
     finish(label + ' lobby');
   }
 
+  addSiteFinishes(campus, group, parts, board, cleanup);
   const direction = board(cover, 'E Block approach', ['Main grille  →'], 0, 0, 0, 2.38, 0.54);
   let span: THREE.InstancedMesh | undefined;
   function refreshCover() {
@@ -285,27 +290,56 @@ export function installCampusDetails(campus: CampusState) {
     const plan = coverPlan(campus);
     direction.visible = Boolean(plan);
     if (!plan) return;
-    const { x, start, end, posts } = plan;
-    const { box, finish } = parts(cover);
+    const { posts, centre, path } = plan;
+    const { box, finish, put } = parts(cover);
     // Keep the sign attached to the crossbeam nearest the building.
     direction.visible = posts.length > 0;
     if (posts.length) {
       const beam = Math.min(...posts.map(([, pz]) => pz));
+      const x = centre(beam);
       box(navy, x, 4.04, beam, 2.44, 0.58, 0.07);
       direction.position.set(x, 4.04, beam + 0.04);
     }
-    const len = start - end,
-      mid = (start + end) / 2;
-    box(0x7b9fa4, x, 4.62, mid, 3.14, 0.14, len);
-    for (const side of [-1, 1]) {
-      box(navy, x + side * 1.51, 4.55, mid, 0.14, 0.28, len);
-      box(brass, x + side * 1.59, 4.58, mid, 0.024, 0.055, len);
+    // Shear each roof run along its slope in plan. End faces remain
+    // transverse, giving a common seam at every station.
+    for (let i = 1; i < path.length; i++) {
+      const [x0, z0] = path[i - 1],
+        [x1, z1] = path[i];
+      const mid = (x0 + x1) / 2,
+        z = (z0 + z1) / 2,
+        len = z0 - z1;
+      const run = (col: number, dx: number, y: number, w: number, h: number, slope = 0) => {
+        const m = new THREE.Matrix4().set(
+          w,
+          0,
+          x0 - x1,
+          mid + dx,
+          w * slope,
+          h,
+          0,
+          y,
+          0,
+          0,
+          len,
+          z,
+          0,
+          0,
+          0,
+          1
+        );
+        put(col, m);
+      };
+      for (const side of [-1, 1]) {
+        run(0x9d4136, side * 0.79, 4.69, 1.58, 0.1, -side * 0.23);
+        run(0x642c29, side * 1.53, 4.44, 0.11, 0.18);
+        for (let n = 1; n <= 6; n++) run(0xbc5946, side * n * 0.24, 4.947 - 0.23 * n * 0.24, 0.044, 0.06);
+      }
+      run(0x7a3129, 0, 4.93, 0.17, 0.095);
     }
-    for (let i = 0; i <= 6; i++) box(0xb7caca, x + (i - 3) * 0.42, 4.71, mid, 0.046, 0.064, len);
     for (const [px, pz] of posts) {
       box(steel, px, 2.3, pz, 0.13, 4.6, 0.13);
       box(0xaaa692, px, 0.31, pz, 0.26, 0.62, 0.26);
-      if (px < x) box(steel, x, 4.41, pz, 3.03, 0.23, 0.14);
+      if (px < centre(pz)) box(steel, centre(pz), 4.41, pz, 3.03, 0.23, 0.14);
     }
     span = finish('Covered walkway');
     cover.updateMatrixWorld(true);

@@ -56,6 +56,7 @@ export interface SceneCallbacks {
   onProgress?: (label: string, fraction: number | null) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onFps?: (fps: number | null, stateLabel: string) => void;
+  onWalkRender?: () => void;
   onOverviewRender?: () => void;
   onFirstMoveOrInput?: () => void;
   onContextLost?: () => void;
@@ -146,6 +147,14 @@ export function applyAtomicPilotToggle(
 }
 
 export const PILOT_GROUND_MAX_Y = 0.72;
+
+// Direct placement must never land on top of a prop. Physical walking still
+// samples the full obstacle height for step-up / drop checks.
+export function canPlaceOutside(world: CollisionWorld, ground: GroundSampler, x: number, z: number, yaw: number, pitch: number) {
+  return [x,z,yaw,pitch].every(Number.isFinite) &&
+    isPositionWalkable(world, x, z, ground) &&
+    (ground(x,z) ?? Infinity) <= PILOT_GROUND_MAX_Y;
+}
 
 /**
  * Collect pilot-scoped walkable basketball court surfaces (Ash apron, Pitch playing floor, Coral keys),
@@ -327,11 +336,7 @@ export async function createCampusSceneApp(
         }
       },
       () => {
-        reject(
-          new Error(
-            'The 3D tour couldn’t load. You can still look up places.'
-          )
-        );
+        reject(new Error('The 3D tour couldn’t load. You can still look up places.'));
       }
     );
   });
@@ -378,13 +383,13 @@ export async function createCampusSceneApp(
     if (g) groundMeshes.push(g);
   }
   const pilotGroundMeshes = collectPilotGroundMeshes(rootById);
-  let pilotRef: EntrancePilotController | null = null;
+  // Reviewed exterior details use the same ground and colliders in both modes.
   let bktPilotRef: BktPilotController | null = null;
   let wingsPilotRef: WingsPilotController | null = null;
   const sampleGround = createGroundSampler(
     groundMeshes,
     pilotGroundMeshes,
-    () => Boolean(pilotRef?.isEnabled()),
+    () => true,
     () => [
       ...(bktPilotRef ? bktPilotRef.getWalkableSurfaces() : []),
       ...(wingsPilotRef ? wingsPilotRef.getWalkableSurfaces() : []),
@@ -399,9 +404,9 @@ export async function createCampusSceneApp(
   function rebuildCollisionAndDebug() {
     collisionWorld = buildCollisionWorld(campus, {
       g0BoothForwardM: activeBoothForwardM,
-      includeBktPilotColliders: Boolean(pilotRef?.isEnabled()),
-      includeWingsPilotColliders: Boolean(pilotRef?.isEnabled()),
-      includePlazaPilotColliders: Boolean(pilotRef?.isEnabled()),
+      includeBktPilotColliders: true,
+      includeWingsPilotColliders: true,
+      includePlazaPilotColliders: true,
     });
     walkRef?.setCollisionWorld(collisionWorld);
     rebuildDebugOverlay();
@@ -446,7 +451,12 @@ export async function createCampusSceneApp(
   const bktPilot: BktPilotController = createBktPilot(scene, campus);
   const plazaPilot = createPlazaPilot(campus);
   const wingsPilot: WingsPilotController = createWingsPilot(scene, campus);
-  pilotRef = pilot;
+  bktPilot.setEnabled(true);
+  bktPilot.setVariants({ courtPaintVariant: true });
+  wingsPilot.setEnabled(true);
+  plazaPilot.setEnabled(true);
+  campus.rootById.forEach((root) => root.updateWorldMatrix(true, true));
+  rebuildCollisionAndDebug();
   bktPilotRef = bktPilot;
   wingsPilotRef = wingsPilot;
 
@@ -550,6 +560,7 @@ export async function createCampusSceneApp(
       renderer.render(scene, walkCamera);
       lastRenderMs = performance.now() - t0;
       walkFramesRendered += 1;
+      callbacks.onWalkRender?.();
       needsWalkRender = false;
     } else {
       renderer.render(scene, overview.camera);
@@ -719,7 +730,9 @@ export async function createCampusSceneApp(
       renderNow();
     },
     setPilotEnabled: (enabled: boolean) => {
-      const ok = applyAtomicPilotToggle(enabled, pilot, bktPilot, wingsPilot, plazaPilot);
+      const ok = pilot.setEnabled(enabled);
+      // An explicit historical paint comparison ends with the pilot.
+      if (ok && !enabled) bktPilot.setVariants({ courtPaintVariant: true });
       if (ok) {
         if (enabled) prepareMode();
         rebuildCollisionAndDebug();
@@ -792,8 +805,7 @@ export async function createCampusSceneApp(
             recoveryMessage = 'Returned to Main Gate after the layout change blocked your spot.';
           } else {
             recoveredFromUnsafePose = true;
-            recoveryMessage =
-              sp.reason ?? 'Current position is blocked after the layout change.';
+            recoveryMessage = sp.reason ?? 'Current position is blocked after the layout change.';
           }
         }
       }
@@ -815,9 +827,7 @@ export async function createCampusSceneApp(
       if (!sp.valid) {
         return {
           ok: false,
-          reason:
-            sp.reason ??
-            'Main Gate landing is currently blocked or off walkable ground.',
+          reason: sp.reason ?? 'Main Gate landing is currently blocked or off walkable ground.',
         };
       }
       const moved = walk.setPose(sp.x, sp.z, sp.yaw, sp.pitch);
@@ -830,18 +840,11 @@ export async function createCampusSceneApp(
       renderNow();
       return { ok: true, usedFallback: sp.usedFallback };
     },
-    visitPoint: (
-      x: number,
-      z: number,
-      yaw: number,
-      pitch = 0.08
-    ): PoseActionResult => {
-      if (!isPositionWalkable(collisionWorld, x, z, sampleGround) ||
-          (pilot.isEnabled() && (sampleGround(x, z) ?? Infinity) > PILOT_GROUND_MAX_Y)) {
+    visitPoint: (x: number, z: number, yaw: number, pitch = 0.08): PoseActionResult => {
+      if (!canPlaceOutside(collisionWorld, sampleGround, x, z, yaw, pitch)) {
         return {
           ok: false,
-          reason:
-            'That exterior approach is blocked or outside walkable ground.',
+          reason: 'That exterior approach is blocked or outside walkable ground.',
         };
       }
       const moved = walk.setPose(x, z, yaw, pitch);

@@ -76,6 +76,7 @@ async function boot() {
       onProgress: (label, frac) => ui.setLoading(label, frac),
       onFps: (fps, stateLabel) => ui.updateFps(fps, stateLabel),
       onPointerLockChange: (locked) => ui.setPointerLocked(locked),
+      onWalkRender: () => ui.updateDoor(),
       onOverviewRender: () => ui.updateOverviewProjection(),
       onFirstMoveOrInput: () => ui.onWalkInput(),
       onContextLost: () => ui.setContextLost(true, () => void boot()),
