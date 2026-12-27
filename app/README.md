@@ -45,6 +45,12 @@ Source files (`source/`), reference images/PDFs (`reference/`), and update notes
 - **Display & Debug**: Quality preset selector (`Conservative DPR 1`, `Balanced DPR 1.5`, `Shadows`), collider debug outline toggle, live FPS, and draw call readout
 - **Reset to G0**: Returns camera and walk pose to the exterior of Main Gate `G0`
 
+## Campus routes and room previews
+
+In **Places**, select A Block to walk to the library or E Block to walk to the auditorium. Follow the arrow and turn right inside. Select Readers & Sports Complex to start under the covered walkway to E Block. Search by room number to open a B Block preview. All 16 illustrative models are available through **More → Space previews** with Campus pilot on or off.
+
+The app adds signs, finishes, entrance recesses and the walkway at runtime. The original R05 assets stay intact. The entrance routes end at the doors. Separate models show room layouts and do not establish room coordinates.
+
 ## Faculty Overrides
 
-Edit `campus/overrides.json` (keyed by `Map ID` with matching `baseRevision: "05"`), then re-run `npm run stage` (or `npm run dev` / `npm run build`) and reload. Empty overrides reproduce the R05 baseline identically. Invalid revisions, unknown IDs, negative dimensions, or unsupported fields are rejected before any scene state changes.
+Edit `campus/overrides.json` (keyed by `Map ID` with matching `baseRevision: "05"`), then re-run `npm run stage` (or `npm run dev` / `npm run build`) and reload. Empty overrides retain the R05 transforms. Invalid revisions, unknown IDs, negative dimensions, or unsupported fields are rejected before any scene state changes.

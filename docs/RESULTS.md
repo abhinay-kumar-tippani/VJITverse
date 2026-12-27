@@ -326,3 +326,13 @@ Bundle leak check: `Main-gate.webp`, `VJITverse-Review-Kit`, and `review-only` h
   2. Close-up mid-avenue (`Z -18` to `Z -25`) standalone matched screenshot was skipped in the automated sheet (because `tap-fwd` requires the tap pad to be visible; visual inspection was done down-avenue from `G0`). Verify tree base contact & seam transition closely in motion on target hardware.
   3. First-enable shader compile + initial shadow bake takes `~2.0 s` on dev PC (could pre-warm lazily after idle if desired).
   4. Real-world approved current photos of the road, trees, and A Block corrugated sheet roof (beyond `Main-gate.webp`) are still needed before expanding beyond `G0 → A`.
+
+## Campus walkthrough · 27 December 2026
+
+The starting build at `6f85ff2` passed 65 tests. See [the change record](../updates/2026-12-27-campus-walkthrough.md) for Q01–Q12 and the manual checks. The app keeps the original 26 model groups. It applies the new details once at runtime, independently of the Campus pilot toggle.
+
+- `npm run build` passed staging, the GLB checksum, TypeScript and Vite.
+- `npm test -- --maxWorkers=2 --testTimeout=30000` passed 69 tests in 8 files. The new checks traverse the covered approach and both right turns in both directions, inspect the actual pavement meshes near K and R2, and follow all 18 road guides with pilot collision rules off and on. They also check the paint, signs, room identities and drawing tables.
+- Headless Chromium with software WebGL loaded all 26 groups. The browser check opened all 16 previews, moved forward and back, returned to Places, used the three walking shortcuts and opened the map. It also opened the C Block lab, E Block details and B-402 at 390 × 844. No browser errors were logged. Matched views were inspected with Campus pilot off and on. This exercise did not measure performance on a physical phone or the target laptop.
+
+The recovered notes contain 12 decisions. The detailed 71 records, 46 original comparison pairs and surveyed dimensions were unavailable. Keep the current scale, the three unresolved E classroom numbers, the unnumbered C Block lab and the Health Center door offset open for field confirmation. Check the grey side gate near the volleyball ground against the long tour at 13:49 before placing it. Door positions and preview layouts are approximate.

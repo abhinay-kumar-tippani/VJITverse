@@ -1,3 +1,4 @@
+import { installCampusDetails } from '../src/campus-details';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -120,12 +121,13 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     rawGlbBuffer = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   });
 
-  it('fits shared wing bay module independently to S and N, places C/P signage and emblems, and switches S filmed/P22 reversibly', async () => {
+  it('fits shared wing bay module independently to S and N, places C/P signage and emblems, and preserves both confirmed South signs', async () => {
     const sceneRoot = await parseShippedGlb();
     const campus = buildCampusState(sceneRoot);
     const scene = new THREE.Scene();
     scene.add(sceneRoot);
 
+    const details = installCampusDetails(campus);
     const wings = createWingsPilot(scene, campus);
     expect(wings.getStats().built).toBe(false);
     expect(wings.getStats().activeTriangles).toBe(0);
@@ -142,24 +144,26 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     expect(st.porticoCollars).toBe(4);
     expect(st.porticoCrests).toBe(2);
     expect(st.adminDoorCue).toBe(true);
-    expect(st.sSignMode).toBe('filmed');
-    expect(st.allocatedTriangles).toBeGreaterThan(st.variantsOffTriangles);
+    expect(st.sSignMode).toBe('confirmed');
+    expect(st.allocatedTriangles).toBe(st.variantsOffTriangles);
     expect(st.activeTriangles).toBe(st.variantsOffTriangles);
     expect(st.externalBytesTransferred).toBe(0);
 
     // S entrance centered at world Z = -174.50; N entrance centered at world Z = -255.70 (independent R05 footprint!).
     const sRoot = campus.rootById.get('S')!;
     const nRoot = campus.rootById.get('N')!;
-    const sLeftFilmed = sRoot.getObjectByName('vj_08b_s_sign_left_filmed')!;
-    const sLeftP22 = sRoot.getObjectByName('vj_08b_s_sign_left_p22')!;
-    const sRight = sRoot.getObjectByName('vj_08b_s_sign_right')!;
+    const sLeft = sRoot.getObjectByName('south-left')!;
+    const sRight = sRoot.getObjectByName('south-right')!;
     const nLeft = nRoot.getObjectByName('vj_08b_n_sign_left_filmed')!;
     const nRight = nRoot.getObjectByName('vj_08b_n_sign_right')!;
 
-    expect(sLeftFilmed.visible).toBe(true);
-    expect(sLeftP22.visible).toBe(false);
+    expect(sLeft.userData.lines).toEqual([
+      'ComputerScience and Engineering', '(Artificial Intelligence & Machine Learning)',
+    ]);
+    expect(sRight.userData.lines).toEqual(['Information Technology']);
+    expect(sLeft.visible).toBe(true);
     // Facing -X (west) from lawn/courts: viewer's LEFT is +Z, RIGHT is -Z.
-    const sLeftC = new THREE.Box3().setFromObject(sLeftFilmed).getCenter(new THREE.Vector3());
+    const sLeftC = new THREE.Box3().setFromObject(sLeft).getCenter(new THREE.Vector3());
     const sRightC = new THREE.Box3().setFromObject(sRight).getCenter(new THREE.Vector3());
     const nLeftC = new THREE.Box3().setFromObject(nLeft).getCenter(new THREE.Vector3());
     const nRightC = new THREE.Box3().setFromObject(nRight).getCenter(new THREE.Vector3());
@@ -173,8 +177,8 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     // Direct unobstructed LOS from front lawn/courts to S, N, and C/P signage
     const rc = new THREE.Raycaster();
     for (const [originXYZ, targetObj, expected] of [
-      [[0, 2.2, -174.5], sLeftFilmed, 'vj_08b_s_sign_left_filmed'],
-      [[0, 2.2, -174.5], sRight, 'vj_08b_s_sign_right'],
+      [[0, 2.2, -174.5], sLeft, 'south-left'],
+      [[0, 2.2, -174.5], sRight, 'south-right'],
       [[0, 2.2, -255.7], nLeft, 'vj_08b_n_sign_left_filmed'],
       [[0, 2.2, -255.7], nRight, 'vj_08b_n_sign_right'],
     ] as const) {
@@ -186,14 +190,9 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
       expect(hits[0].object.name).toBe(expected);
     }
 
-    // Reversible P22 sign swap (filmed AI <-> P22 CSE AI&ML)
-    wings.setVariants({ southP22Sign: true });
-    expect(wings.getStats().sSignMode).toBe('p22');
-    expect(sLeftFilmed.visible).toBe(false);
-    expect(sLeftP22.visible).toBe(true);
-    wings.setVariants({ southP22Sign: false });
-    expect(sLeftFilmed.visible).toBe(true);
-    expect(sLeftP22.visible).toBe(false);
+    wings.setEnabled(false);
+    expect(sLeft.visible && sRight.visible).toBe(true);
+    wings.setEnabled(true);
 
     // Central Block & Portico cues
     const cRoot = campus.rootById.get('C')!;
@@ -213,6 +212,7 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     }
 
     wings.dispose();
+    details.dispose();
   });
 
   it('protects S/N planters, P inner columns & planters, and C vestibule columns while keeping entrances, bridges, Q1/Q2, and BASE/PATH intact', async () => {
@@ -327,15 +327,13 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     const wings = createWingsPilot(scene, campus);
 
     // OFF isolation
-    expect(wings.setVariants({ southP22Sign: true })).toEqual({ southP22Sign: false });
     expect(wings.getStats().built).toBe(false);
     expect(wings.getStats().activeTriangles).toBe(0);
 
     const plaza = createPlazaPilot(campus);
     expect(applyAtomicPilotToggle(true, pilot, bkt, wings, plaza)).toBe(true);
     pilot.setGateStudy({ boothForward: true });
-    bkt.setVariants({ kTealMint: true, courtPaintVariant: true });
-    wings.setVariants({ southP22Sign: true });
+    bkt.setVariants({ courtPaintVariant: true });
 
     // Reject the change and preserve every pilot component.
     rejectBoothDelta = true;
@@ -345,8 +343,7 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     expect(bkt.isEnabled()).toBe(true);
     expect(wings.isEnabled()).toBe(true);
     expect(pilot.getGateStudy().boothForward).toBe(true);
-    expect(bkt.getVariants()).toEqual({ kTealMint: true, courtPaintVariant: true });
-    expect(wings.getVariants()).toEqual({ southP22Sign: true });
+    expect(bkt.getVariants()).toEqual({ courtPaintVariant: true });
 
     // Allow deactivation and check the original materials.
     rejectBoothDelta = false;
@@ -356,7 +353,6 @@ describe('Stage 08b (08-WINGS) — Academic Wings & Central Portico', () => {
     expect(pilot.isEnabled()).toBe(false);
     expect(bkt.isEnabled()).toBe(false);
     expect(wings.isEnabled()).toBe(false);
-    expect(wings.getVariants()).toEqual({ southP22Sign: false });
     expect(wings.getStats().activeTriangles).toBe(0);
     for (const [mesh, mat] of origMats.entries()) {
       expect(mesh.material).toBe(mat);

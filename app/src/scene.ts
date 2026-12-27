@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { installCampusDetails } from './campus-details';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   CampusOverrides,
@@ -22,7 +23,7 @@ import { OverviewController, OverviewInsets, createOverviewController } from './
 import { EntrancePilotController, GateStudyState, PilotStats, createEntrancePilot } from './pilot';
 import { BktPilotController, BktPilotStats, BktVariantState, createBktPilot } from './pilot-bkt';
 import { createPlazaPilot, plazaTread } from './pilot-plaza';
-import { WingsPilotController, WingsPilotStats, WingsVariantState, createWingsPilot } from './pilot-wings';
+import { WingsPilotController, WingsPilotStats, createWingsPilot } from './pilot-wings';
 import { getCampusWorldBounds, resolveSpawnPose } from './anchors';
 import { WalkController, createWalkController } from './walk';
 
@@ -87,8 +88,6 @@ export interface CampusSceneApp {
   setBktVariants: (patch: Partial<BktVariantState>) => BktVariantState;
   getBktVariants: () => BktVariantState;
   getBktStats: () => BktPilotStats;
-  setWingsVariants: (patch: Partial<WingsVariantState>) => WingsVariantState;
-  getWingsVariants: () => WingsVariantState;
   getWingsStats: () => WingsPilotStats;
   applyOverridesAndRebuild: (raw: unknown) => OverrideRebuildResult;
   resetToG0: () => PoseActionResult;
@@ -371,7 +370,9 @@ export async function createCampusSceneApp(
   applyCampusOverrides(campus, overrides);
 
   // Collect terrain/walking surface meshes (BASE + PATH) for baseline grounding raycasts.
-  const groundMeshes: THREE.Object3D[] = [];
+  const details = installCampusDetails(campus);
+  scene.add(details.cover);
+  const groundMeshes: THREE.Object3D[] = [...details.ground];
   for (const id of ['BASE', 'PATH']) {
     const g = rootById.get(id);
     if (g) groundMeshes.push(g);
@@ -768,17 +769,10 @@ export async function createCampusSceneApp(
     },
     getBktVariants: () => bktPilot.getVariants(),
     getBktStats: () => bktPilot.getStats(),
-    setWingsVariants: (patch: Partial<WingsVariantState>) => {
-      const next = wingsPilot.setVariants(patch);
-      needsWalkRender = true;
-      needsOverviewRender = true;
-      renderNow();
-      return next;
-    },
-    getWingsVariants: () => wingsPilot.getVariants(),
     getWingsStats: () => wingsPilot.getStats(),
     applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
       applyCampusOverrides(campus, raw);
+      details.refreshCover();
       rebuildCollisionAndDebug();
 
       let recoveredFromUnsafePose = false;
@@ -889,6 +883,7 @@ export async function createCampusSceneApp(
       wingsPilot.dispose();
       bktPilot.dispose();
       pilot.dispose();
+      details.dispose();
       walk.dispose();
       renderer.dispose();
     },

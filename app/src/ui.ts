@@ -10,6 +10,35 @@ import {
   scorePlaceMatch,
 } from './places';
 import { CampusSceneApp } from './scene';
+import type { StudyId } from './studies';
+import { coverPlan, entrances } from './entrances';
+import { localToWorldXZ } from './campus';
+
+const placePreviews: Record<string, [StudyId, string][]> = {
+  R8: [
+    ['library', 'Library'],
+    ['passage', 'Courtyard'],
+  ],
+  R7: [
+    ['workshop', 'B-401'],
+    ['b402', 'B-402'],
+    ['b001', 'B-001'],
+  ],
+  R4: [
+    ['auditorium', 'Auditorium'],
+    ['classroom', 'Classroom'],
+    ['seating', 'Palm seating'],
+    ['tree', 'Tree bed'],
+  ],
+  C: [
+    ['cLab', 'Lab'],
+    ['admin', 'Administration'],
+  ],
+  P: [['admin', 'Administration']],
+  R5: [['palms', 'Palm court']],
+  K: [['canteen', 'Dining hall']],
+  R6: [['sports', 'Sports hall']],
+};
 
 export type ActivePanel =
   | 'none'
@@ -167,7 +196,7 @@ export function createUI(root: HTMLElement): UIController {
         <div id="entry-main-view">
           <h1 id="entry-title" class="entry-title" tabindex="-1">Explore VJIT</h1>
           <p class="entry-desc">
-            Explore the campus or find a place. For separate space previews, turn on Campus pilot under More.
+            Walk around campus or search for a building. Open Places to preview rooms, labs and courtyards.
           </p>
           <div class="progress-track" aria-hidden="true">
             <div id="progress-fill" class="progress-fill indeterminate"></div>
@@ -279,6 +308,10 @@ export function createUI(root: HTMLElement): UIController {
         <p id="info-facility" class="info-line" hidden></p>
         <p id="info-facility-note" class="vj-meta" style="margin:0;" hidden></p>
         <p id="info-summary" class="info-line" hidden></p>
+        <div id="info-previews" hidden>
+          <p class="vj-meta" style="margin:4px 0 8px">Space previews</p>
+          <div class="preview-links"></div>
+        </div>
         <p id="info-reason" class="info-warning" hidden></p>
       </div>
       <div data-footer class="info-actions">
@@ -297,7 +330,7 @@ export function createUI(root: HTMLElement): UIController {
         <button id="more-help" class="vj-row" type="button"><span>Help &amp; controls</span><span class="vj-meta">Open</span></button>
         <button id="more-settings" class="vj-row" type="button"><span>Graphics &amp; diagnostics</span><span class="vj-meta" id="more-preset-label">Performance</span></button>
         <button id="more-pilot" class="vj-row" type="button" aria-pressed="false"><span>Campus pilot</span><span class="vj-meta">Off</span></button>
-        <button id="more-studies" class="vj-row" hidden type="button" aria-haspopup="dialog"><span>Space previews</span><span class="vj-meta">Open</span></button>
+        <button id="more-studies" class="vj-row" type="button" aria-haspopup="dialog"><span>Space previews</span><span class="vj-meta">Open</span></button>
         <button id="more-speed" class="vj-row" type="button" aria-pressed="false"><span>Slow inspection speed</span><span class="vj-meta" id="more-speed-label">Fast (9 m/s)</span></button>
         <button id="more-tappad" class="vj-row" type="button" aria-pressed="false"><span>Step &amp; look buttons</span><span class="vj-meta" id="more-tappad-label">Hidden</span></button>
         <button id="more-about" class="vj-row" type="button"><span>About VJITverse</span><span class="vj-meta">Revision 05</span></button>
@@ -368,16 +401,8 @@ export function createUI(root: HTMLElement): UIController {
               <input id="chk-study-depth" type="checkbox" disabled aria-label="Unsurveyed study trial: extend left canopy front edge 1.30 metres" />
             </label>
             <label class="settings-row">
-              <span>Canteen teal/mint (08-BKT)</span>
-              <input id="chk-variant-k-teal" type="checkbox" disabled aria-label="Reversible canteen teal and mint exterior variant" />
-            </label>
-            <label class="settings-row">
               <span>Court video paint (08-BKT)</span>
               <input id="chk-variant-t-paint" type="checkbox" disabled aria-label="Reversible basketball court blue-key video paint variant" />
-            </label>
-            <label class="settings-row">
-              <span>South P22 sign (08-WINGS)</span>
-              <input id="chk-variant-s-p22" type="checkbox" disabled aria-label="Reversible South Block P22 CSE AI and ML sign variant" />
             </label>
             <label class="settings-row">
               <span>Show colliders</span>
@@ -414,7 +439,7 @@ export function createUI(root: HTMLElement): UIController {
       </div>
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
         <p class="info-line">Vidya Jyothi Institute of Technology, Hyderabad — exterior campus walkthrough.</p>
-        <p class="vj-meta" style="margin:0;">This walkthrough uses the Revision 05 miniature. Distances and façades are approximate. Space previews are separate models and do not establish indoor routes.</p>
+        <p class="vj-meta" style="margin:0;">This walkthrough uses the Revision 05 miniature. It shows the turns to the library and auditorium. Distances, façades, door positions and room layouts are approximate.</p>
       </div>
     </section>
 
@@ -510,6 +535,8 @@ export function createUI(root: HTMLElement): UIController {
   const infoFacility = el('info-facility');
   const infoFacilityNote = el('info-facility-note');
   const infoSummary = el('info-summary');
+  const infoPreviews = el('info-previews');
+  const previewLinks = infoPreviews.querySelector('.preview-links')!;
   const infoReason = el('info-reason');
   const btnVisit = el<HTMLButtonElement>('btn-visit');
   const infoAltActions = el('info-alt-actions');
@@ -545,9 +572,7 @@ export function createUI(root: HTMLElement): UIController {
   const chkStudyBooth = el<HTMLInputElement>('chk-study-booth');
   const chkStudyRise = el<HTMLInputElement>('chk-study-rise');
   const chkStudyDepth = el<HTMLInputElement>('chk-study-depth');
-  const chkVariantKTeal = el<HTMLInputElement>('chk-variant-k-teal');
   const chkVariantTPaint = el<HTMLInputElement>('chk-variant-t-paint');
-  const chkVariantSP22 = el<HTMLInputElement>('chk-variant-s-p22');
   const chkColliders = el<HTMLInputElement>('chk-colliders');
   const fpsReadout = el('fps-readout');
   const drawsReadout = el('draws-readout');
@@ -898,7 +923,7 @@ export function createUI(root: HTMLElement): UIController {
       if (item.floorsIncludingGround !== undefined) {
         details.push(`${item.floorsIncludingGround} ${item.floorsIncludingGround === 1 ? 'floor' : 'floors'} including ground`);
       }
-      if (details.length === 0 && item.summary) details.push(item.summary);
+      if (item.summary) details.push(item.summary);
       const meta = document.createElement('span');
       meta.className = 'vj-meta';
       meta.textContent = details.join(' · ');
@@ -1132,7 +1157,7 @@ export function createUI(root: HTMLElement): UIController {
       const anyUnassigned = item.facilities.some((f) => !f.roomId);
       if (anyUnassigned) {
         infoFacilityNote.hidden = false;
-        infoFacilityNote.textContent = 'Room to be confirmed.';
+        infoFacilityNote.textContent = 'Room number unconfirmed.';
       } else {
         infoFacilityNote.hidden = true;
       }
@@ -1141,8 +1166,19 @@ export function createUI(root: HTMLElement): UIController {
       infoFacilityNote.hidden = true;
     }
 
-    // Omit static editorial summary if it duplicates a facility fact or contradicts a rename.
-    const showSummary = Boolean(item.summary) && item.facilities.length === 0;
+    const showSummary = Boolean(item.summary);
+    previewLinks.replaceChildren();
+    const choices = item.isOverrideRenamed ? [] : (placePreviews[item.id] ?? []);
+    infoPreviews.hidden = !app || !choices.length;
+    for (const [id, title] of choices) {
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'vj-btn';
+      link.textContent = title;
+      link.setAttribute('aria-haspopup', 'dialog');
+      link.addEventListener('click', () => void showPreview(link, id));
+      previewLinks.append(link);
+    }
     infoSummary.hidden = !showSummary;
     infoSummary.textContent = showSummary ? item.summary : '';
 
@@ -1183,6 +1219,37 @@ export function createUI(root: HTMLElement): UIController {
       return;
     }
 
+    // Start on the actual walkable surface, facing the confirmed approach.
+    if (app && !item.isOverrideRenamed && ['R6', 'R8', 'R4'].includes(item.id)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'vj-btn full';
+      button.textContent =
+        item.id === 'R6'
+          ? 'Walk to E Block'
+          : item.id === 'R8'
+            ? 'Walk to the library'
+            : 'Walk to the auditorium';
+      button.onclick = () => {
+        if (!app) return;
+        const campus = app.campus;
+        if (item.id === 'R6') {
+          const plan = coverPlan(campus);
+          if (plan) executeVisitPose(plan.x, plan.start - 1, 0, 0.065, 'the Sports Complex');
+        } else {
+          const isA = item.id === 'R8';
+          const p = isA ? entrances.R8 : entrances.R4;
+          const [x, z] = localToWorldXZ(
+            campus.rootById.get(item.id)!,
+            p.x + (isA ? 6 : 0),
+            p.z + (isA ? 0 : 5.5)
+          );
+          executeVisitPose(x, z, p.yaw, isA ? 0.035 : 0.12, item.displayName);
+        }
+      };
+      infoAltActions.append(button);
+      infoAltActions.hidden = false;
+    }
     btnVisit.hidden = false;
     if (anchor?.relatedPlaceId) {
       btnVisit.disabled = false;
@@ -1743,23 +1810,36 @@ export function createUI(root: HTMLElement): UIController {
     focusElement(helpTitle);
   });
   morePilot.addEventListener('click', () => setPilotEnabled(!app?.isPilotEnabled()));
-  moreStudies.addEventListener('click', async () => {
-    if (!app?.isPilotEnabled() || preview) return;
-    moreStudies.disabled = true;
+  let openingPreview = false;
+  async function showPreview(trigger: HTMLButtonElement, initial?: StudyId) {
+    if (!app || preview || openingPreview) return;
+    const source = activePanel;
+    openingPreview = true;
+    trigger.disabled = true;
     try {
       const { openStudies } = await import('./study-viewer');
-      if (activePanel !== 'more' || !app?.isPilotEnabled()) return;
-      preview = openStudies(root, () => {
-        preview = undefined;
-        setPanel('none');
-        focusElement(btnMore);
-      });
+      if (activePanel !== source || !trigger.isConnected) return;
+      preview = openStudies(
+        root,
+        () => {
+          preview = undefined;
+          if (source === 'details') {
+            focusElement(trigger);
+          } else {
+            setPanel('none');
+            focusElement(btnMore);
+          }
+        },
+        initial
+      );
     } catch {
       announce('Could not open the 3D preview. You can continue the campus walk.');
     } finally {
-      moreStudies.disabled = false;
+      openingPreview = false;
+      trigger.disabled = false;
     }
-  });
+  }
+  moreStudies.addEventListener('click', () => void showPreview(moreStudies));
   moreSettings.addEventListener('click', () => {
     setPanel('settings');
     focusElement(settingsTitle);
@@ -1817,25 +1897,18 @@ export function createUI(root: HTMLElement): UIController {
   function syncGateStudyUi() {
     const pilotOn = Boolean(app?.isPilotEnabled());
     const state = app ? app.getGateStudy() : { boothForward: false, leftRise: false, leftDepth: false };
-    const bktState = app ? app.getBktVariants() : { kTealMint: false, courtPaintVariant: false };
-    const wingsState = app ? app.getWingsVariants() : { southP22Sign: false };
+    const bktState = app ? app.getBktVariants() : { courtPaintVariant: false };
     chkPilot.checked = pilotOn;
     morePilot.setAttribute('aria-pressed', String(pilotOn));
     morePilot.querySelector('.vj-meta')!.textContent = pilotOn ? 'On' : 'Off';
-    moreStudies.hidden = !pilotOn;
-    if (!pilotOn) preview?.close();
     chkStudyBooth.disabled = !pilotOn;
     chkStudyRise.disabled = !pilotOn;
     chkStudyDepth.disabled = !pilotOn;
-    chkVariantKTeal.disabled = !pilotOn;
     chkVariantTPaint.disabled = !pilotOn;
-    chkVariantSP22.disabled = !pilotOn;
     chkStudyBooth.checked = pilotOn && state.boothForward;
     chkStudyRise.checked = pilotOn && state.leftRise;
     chkStudyDepth.checked = pilotOn && state.leftDepth;
-    chkVariantKTeal.checked = pilotOn && bktState.kTealMint;
     chkVariantTPaint.checked = pilotOn && bktState.courtPaintVariant;
-    chkVariantSP22.checked = pilotOn && wingsState.southP22Sign;
     if (app && activePanel === 'settings') {
       const stats = app.getPerfStats();
       drawsReadout.textContent = `${stats.calls} calls`;
@@ -1886,19 +1959,7 @@ export function createUI(root: HTMLElement): UIController {
       return;
     }
     app.setBktVariants({
-      kTealMint: chkVariantKTeal.checked,
       courtPaintVariant: chkVariantTPaint.checked,
-    });
-    syncGateStudyUi();
-  }
-
-  function syncWingsVariants() {
-    if (!app || !app.isPilotEnabled()) {
-      syncGateStudyUi();
-      return;
-    }
-    app.setWingsVariants({
-      southP22Sign: chkVariantSP22.checked,
     });
     syncGateStudyUi();
   }
@@ -1906,9 +1967,7 @@ export function createUI(root: HTMLElement): UIController {
   chkStudyBooth.addEventListener('change', syncGateStudy);
   chkStudyRise.addEventListener('change', syncGateStudy);
   chkStudyDepth.addEventListener('change', syncGateStudy);
-  chkVariantKTeal.addEventListener('change', syncBktVariants);
   chkVariantTPaint.addEventListener('change', syncBktVariants);
-  chkVariantSP22.addEventListener('change', syncWingsVariants);
 
   chkColliders.addEventListener('change', () => {
     app?.setDebugColliders(chkColliders.checked);

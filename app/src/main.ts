@@ -5,7 +5,7 @@ import { checkJoinWarnings } from './campus';
 import { CampusSceneApp, PerfStats, createCampusSceneApp } from './scene';
 import { GateStudyState, PilotStats } from './pilot';
 import { BktPilotStats, BktVariantState } from './pilot-bkt';
-import { WingsPilotStats, WingsVariantState } from './pilot-wings';
+import { WingsPilotStats } from './pilot-wings';
 import { createUI } from './ui';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -55,8 +55,6 @@ declare global {
       setBktVariants: (patch: Partial<BktVariantState>) => BktVariantState | null;
       getBktVariants: () => BktVariantState | null;
       getBktStats: () => BktPilotStats | null;
-      setWingsVariants: (patch: Partial<WingsVariantState>) => WingsVariantState | null;
-      getWingsVariants: () => WingsVariantState | null;
       getWingsStats: () => WingsPilotStats | null;
     };
   }
@@ -178,13 +176,6 @@ async function boot() {
       },
       getBktVariants: () => (activeApp ? activeApp.getBktVariants() : null),
       getBktStats: () => (activeApp ? activeApp.getBktStats() : null),
-      setWingsVariants: (patch) => {
-        if (!activeApp) return null;
-        const next = activeApp.setWingsVariants(patch);
-        ui.syncGateStudyUi();
-        return next;
-      },
-      getWingsVariants: () => (activeApp ? activeApp.getWingsVariants() : null),
       getWingsStats: () => (activeApp ? activeApp.getWingsStats() : null),
     };
   } catch (err) {
