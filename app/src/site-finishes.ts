@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shedWall } from './entrances';
 import type { CampusState } from './campus';
 import { facadeBoxes } from './pilot-plaza';
 import { R05_TRUNK_FOOTPRINTS } from './trunks';
@@ -11,15 +12,13 @@ export function siteProps(campus: CampusState): Prop[] {
   return [
     ['TREES', 'East boundary wall', 42.45, -131, 0.36, 36],
     ['TREES', 'Closed side gate', 43.38, axis, 0.52, 13.6],
+    ['TREES', 'Shed boundary wall', shedWall.face + shedWall.thickness / 2,
+      (shedWall.start + shedWall.end) / 2, shedWall.thickness, shedWall.start - shedWall.end],
     ['R8', 'Services directory', 21.4, 4.58, 0.34, 2.36],
     ['G', 'Green bin', 9.95, -11, 0.61, 0.62],
     ['K', 'Blue bin', 7.15, 8, 0.61, 0.62],
     ['R6', 'Health Center surround', -10.12, 8.95, 0.32, 2.18],
     ['R4', 'Entrance handrail', 26.56, 17.62, 0.12, 1.42],
-    ['TREES', 'Plaza screen west', 7.32, -326.45, 2.66, 0.26],
-    ['TREES', 'Plaza screen divider', 11.13, -326.45, 0.58, 0.26],
-    ['TREES', 'Plaza screen east', 21.17, -326.45, 0.58, 0.26],
-    ['TREES', 'Plaza screen end', 26.16, -326.45, 3.12, 0.26],
     ...[-7.5, 7.6].flatMap((x) => [-11, 11].map((z) => ['G', 'Lawn bench', x, z, 2.22, 0.76] as Prop)),
   ];
 }
@@ -311,6 +310,9 @@ export function addSiteFinishes(
     b(0x717870, x - 0.035, 0.31, z, 0.28, 0.57, depth);
     b(0xe1ded1, x, 2.1, z, 0.34, 0.14, depth);
     for (let j = -5; j <= 5; j++) b(0xd3cfc2, x - 0.04, 1.05, z + j * 3.5, 0.32, 2.1, 0.34);
+    const [, , wx, wz, width, length] = props[2];
+    b(0xb7b5a9, wx, 1.04, wz, width, 2.04, length);
+    b(0xe1ded1, wx, 2.1, wz, width, 0.14, length);
     const [, , gx, gz] = props[1];
     for (const s of [-1, 1]) {
       b(0xd3d4cb, gx, 1.21, gz + s * 4.98, 0.32, 2.39, 3.64);
@@ -320,17 +322,6 @@ export function addSiteFinishes(
       for (const y of [0.21, 1.71, 2.28]) b(trim, gx - 0.12, y, gz + s * 1.46, 0.09, 0.092, 2.94);
       for (let j = 0; j < 16; j++)
         b(0x53626a, gx - 0.1, 1.18, gz + s * (0.055 + j * 0.18), 0.045, 2.23, 0.026);
-    }
-    for (const [, , x, z, w, d] of props.filter((p) => p[1].startsWith('Plaza'))) {
-      b(0xa94039, x, 1.68, z, w, 3.27, d);
-      b(0xddd2c1, x, 0.22, z, w, 0.31, d + 0.02);
-    }
-    for (const [start, end] of [
-      [6, 11.42],
-      [20.88, 27.72],
-    ]) {
-      b(0xa94039, (start + end) / 2, 3.4, -326.45, end - start, 0.77, 0.28);
-      b(0x983c33, (start + end) / 2, 3.81, -326.45, end - start, 0.09, 0.34);
     }
     for (const x of [9.13, 19.02, 28.94])
       for (const side of [-1, 1]) {
