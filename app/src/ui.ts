@@ -39,6 +39,7 @@ export interface UIController {
   setMode: (mode: 'walk' | 'overview') => void;
   focusMapPlace: (id: string, zoom?: number) => boolean;
   setPilotEnabled: (enabled: boolean) => void;
+  syncGateStudyUi: () => void;
 }
 
 interface ReturnContext {
@@ -166,7 +167,7 @@ export function createUI(root: HTMLElement): UIController {
         <div id="entry-main-view">
           <h1 id="entry-title" class="entry-title" tabindex="-1">Explore VJIT</h1>
           <p class="entry-desc">
-            Tour campus exteriors or find a place. Interiors and room numbers are not included yet.
+            Explore the campus or find a place. For separate space previews, turn on Campus pilot under More.
           </p>
           <div class="progress-track" aria-hidden="true">
             <div id="progress-fill" class="progress-fill indeterminate"></div>
@@ -295,9 +296,11 @@ export function createUI(root: HTMLElement): UIController {
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
         <button id="more-help" class="vj-row" type="button"><span>Help &amp; controls</span><span class="vj-meta">Open</span></button>
         <button id="more-settings" class="vj-row" type="button"><span>Graphics &amp; diagnostics</span><span class="vj-meta" id="more-preset-label">Performance</span></button>
+        <button id="more-pilot" class="vj-row" type="button" aria-pressed="false"><span>Campus pilot</span><span class="vj-meta">Off</span></button>
+        <button id="more-studies" class="vj-row" hidden type="button" aria-haspopup="dialog"><span>Space previews</span><span class="vj-meta">Open</span></button>
         <button id="more-speed" class="vj-row" type="button" aria-pressed="false"><span>Slow inspection speed</span><span class="vj-meta" id="more-speed-label">Fast (9 m/s)</span></button>
         <button id="more-tappad" class="vj-row" type="button" aria-pressed="false"><span>Step &amp; look buttons</span><span class="vj-meta" id="more-tappad-label">Hidden</span></button>
-        <button id="more-about" class="vj-row" type="button"><span>About VJITverse</span><span class="vj-meta">Exterior only</span></button>
+        <button id="more-about" class="vj-row" type="button"><span>About VJITverse</span><span class="vj-meta">Revision 05</span></button>
       </div>
     </section>
 
@@ -349,8 +352,32 @@ export function createUI(root: HTMLElement): UIController {
           <summary>Developer diagnostics</summary>
           <div class="diag-grid">
             <label class="settings-row">
-              <span>Entrance pilot (G0 → A)</span>
-              <input id="chk-pilot" type="checkbox" aria-label="Toggle Main Gate to A Block entrance realism pilot" />
+              <span>Campus pilot</span>
+              <input id="chk-pilot" type="checkbox" aria-label="Toggle campus pilot" />
+            </label>
+            <label class="settings-row">
+              <span>Study 07-BOOTH (+1.50 m, off)</span>
+              <input id="chk-study-booth" type="checkbox" disabled aria-label="Unsurveyed study trial: shift left security booth forward 1.50 metres" />
+            </label>
+            <label class="settings-row">
+              <span>Study 07-RISE (+1.10 m slope, off)</span>
+              <input id="chk-study-rise" type="checkbox" disabled aria-label="Unsurveyed study trial: raise left canopy edge 1.10 metres relative to right" />
+            </label>
+            <label class="settings-row">
+              <span>Study 07-DEPTH (+1.30 m, off)</span>
+              <input id="chk-study-depth" type="checkbox" disabled aria-label="Unsurveyed study trial: extend left canopy front edge 1.30 metres" />
+            </label>
+            <label class="settings-row">
+              <span>Canteen teal/mint (08-BKT)</span>
+              <input id="chk-variant-k-teal" type="checkbox" disabled aria-label="Reversible canteen teal and mint exterior variant" />
+            </label>
+            <label class="settings-row">
+              <span>Court video paint (08-BKT)</span>
+              <input id="chk-variant-t-paint" type="checkbox" disabled aria-label="Reversible basketball court blue-key video paint variant" />
+            </label>
+            <label class="settings-row">
+              <span>South P22 sign (08-WINGS)</span>
+              <input id="chk-variant-s-p22" type="checkbox" disabled aria-label="Reversible South Block P22 CSE AI and ML sign variant" />
             </label>
             <label class="settings-row">
               <span>Show colliders</span>
@@ -387,7 +414,7 @@ export function createUI(root: HTMLElement): UIController {
       </div>
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
         <p class="info-line">Vidya Jyothi Institute of Technology, Hyderabad — exterior campus walkthrough.</p>
-        <p class="vj-meta" style="margin:0;">Layout baseline: Revision 05 miniature. Distances, landscaping, and façades are approximate pending surveyed updates. Indoor floors, room codes, and interior routes are not included yet.</p>
+        <p class="vj-meta" style="margin:0;">This walkthrough uses the Revision 05 miniature. Distances and façades are approximate. Space previews are separate models and do not establish indoor routes.</p>
       </div>
     </section>
 
@@ -492,6 +519,9 @@ export function createUI(root: HTMLElement): UIController {
   const moreTitle = el('more-title');
   const moreClose = el<HTMLButtonElement>('more-close');
   const moreHelp = el<HTMLButtonElement>('more-help');
+  const morePilot = el<HTMLButtonElement>('more-pilot');
+  const moreStudies = el<HTMLButtonElement>('more-studies');
+  let preview: HTMLDialogElement | undefined;
   const moreSettings = el<HTMLButtonElement>('more-settings');
   const morePresetLabel = el('more-preset-label');
   const moreSpeed = el<HTMLButtonElement>('more-speed');
@@ -512,6 +542,12 @@ export function createUI(root: HTMLElement): UIController {
   const settingsClose = el<HTMLButtonElement>('settings-close');
   const btnResetSettings = el<HTMLButtonElement>('btn-reset-settings');
   const chkPilot = el<HTMLInputElement>('chk-pilot');
+  const chkStudyBooth = el<HTMLInputElement>('chk-study-booth');
+  const chkStudyRise = el<HTMLInputElement>('chk-study-rise');
+  const chkStudyDepth = el<HTMLInputElement>('chk-study-depth');
+  const chkVariantKTeal = el<HTMLInputElement>('chk-variant-k-teal');
+  const chkVariantTPaint = el<HTMLInputElement>('chk-variant-t-paint');
+  const chkVariantSP22 = el<HTMLInputElement>('chk-variant-s-p22');
   const chkColliders = el<HTMLInputElement>('chk-colliders');
   const fpsReadout = el('fps-readout');
   const drawsReadout = el('draws-readout');
@@ -1706,6 +1742,24 @@ export function createUI(root: HTMLElement): UIController {
     setPanel('help');
     focusElement(helpTitle);
   });
+  morePilot.addEventListener('click', () => setPilotEnabled(!app?.isPilotEnabled()));
+  moreStudies.addEventListener('click', async () => {
+    if (!app?.isPilotEnabled() || preview) return;
+    moreStudies.disabled = true;
+    try {
+      const { openStudies } = await import('./study-viewer');
+      if (activePanel !== 'more' || !app?.isPilotEnabled()) return;
+      preview = openStudies(root, () => {
+        preview = undefined;
+        setPanel('none');
+        focusElement(btnMore);
+      });
+    } catch {
+      announce('Could not open the 3D preview. You can continue the campus walk.');
+    } finally {
+      moreStudies.disabled = false;
+    }
+  });
   moreSettings.addEventListener('click', () => {
     setPanel('settings');
     focusElement(settingsTitle);
@@ -1760,9 +1814,28 @@ export function createUI(root: HTMLElement): UIController {
     });
   });
 
-  function setPilotEnabled(enabled: boolean) {
-    chkPilot.checked = enabled;
-    app?.setPilotEnabled(enabled);
+  function syncGateStudyUi() {
+    const pilotOn = Boolean(app?.isPilotEnabled());
+    const state = app ? app.getGateStudy() : { boothForward: false, leftRise: false, leftDepth: false };
+    const bktState = app ? app.getBktVariants() : { kTealMint: false, courtPaintVariant: false };
+    const wingsState = app ? app.getWingsVariants() : { southP22Sign: false };
+    chkPilot.checked = pilotOn;
+    morePilot.setAttribute('aria-pressed', String(pilotOn));
+    morePilot.querySelector('.vj-meta')!.textContent = pilotOn ? 'On' : 'Off';
+    moreStudies.hidden = !pilotOn;
+    if (!pilotOn) preview?.close();
+    chkStudyBooth.disabled = !pilotOn;
+    chkStudyRise.disabled = !pilotOn;
+    chkStudyDepth.disabled = !pilotOn;
+    chkVariantKTeal.disabled = !pilotOn;
+    chkVariantTPaint.disabled = !pilotOn;
+    chkVariantSP22.disabled = !pilotOn;
+    chkStudyBooth.checked = pilotOn && state.boothForward;
+    chkStudyRise.checked = pilotOn && state.leftRise;
+    chkStudyDepth.checked = pilotOn && state.leftDepth;
+    chkVariantKTeal.checked = pilotOn && bktState.kTealMint;
+    chkVariantTPaint.checked = pilotOn && bktState.courtPaintVariant;
+    chkVariantSP22.checked = pilotOn && wingsState.southP22Sign;
     if (app && activePanel === 'settings') {
       const stats = app.getPerfStats();
       drawsReadout.textContent = `${stats.calls} calls`;
@@ -1770,10 +1843,29 @@ export function createUI(root: HTMLElement): UIController {
     }
   }
 
+  function setPilotEnabled(enabled: boolean) {
+    app?.setPilotEnabled(enabled);
+    syncGateStudyUi();
+  }
+
+  function syncGateStudy() {
+    if (!app || !app.isPilotEnabled()) {
+      syncGateStudyUi();
+      return;
+    }
+    app.setGateStudy({
+      boothForward: chkStudyBooth.checked,
+      leftRise: chkStudyRise.checked,
+      leftDepth: chkStudyDepth.checked,
+    });
+    syncGateStudyUi();
+  }
+
   btnResetSettings.addEventListener('click', () => {
     clearSavedPreset();
     applyQualityPreset('conservative', false);
     setPilotEnabled(false);
+    syncGateStudyUi();
     chkColliders.checked = false;
     app?.setDebugColliders(false);
     tapPadEnabled = false;
@@ -1788,6 +1880,35 @@ export function createUI(root: HTMLElement): UIController {
   chkPilot.addEventListener('change', () => {
     setPilotEnabled(chkPilot.checked);
   });
+  function syncBktVariants() {
+    if (!app || !app.isPilotEnabled()) {
+      syncGateStudyUi();
+      return;
+    }
+    app.setBktVariants({
+      kTealMint: chkVariantKTeal.checked,
+      courtPaintVariant: chkVariantTPaint.checked,
+    });
+    syncGateStudyUi();
+  }
+
+  function syncWingsVariants() {
+    if (!app || !app.isPilotEnabled()) {
+      syncGateStudyUi();
+      return;
+    }
+    app.setWingsVariants({
+      southP22Sign: chkVariantSP22.checked,
+    });
+    syncGateStudyUi();
+  }
+
+  chkStudyBooth.addEventListener('change', syncGateStudy);
+  chkStudyRise.addEventListener('change', syncGateStudy);
+  chkStudyDepth.addEventListener('change', syncGateStudy);
+  chkVariantKTeal.addEventListener('change', syncBktVariants);
+  chkVariantTPaint.addEventListener('change', syncBktVariants);
+  chkVariantSP22.addEventListener('change', syncWingsVariants);
 
   chkColliders.addEventListener('change', () => {
     app?.setDebugColliders(chkColliders.checked);
@@ -1842,7 +1963,7 @@ export function createUI(root: HTMLElement): UIController {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !entered) return;
+    if (preview?.open || e.key !== 'Escape' || !entered) return;
     if (document.pointerLockElement) return;
     if (activePanel === 'details') {
       e.preventDefault();
@@ -1987,6 +2108,8 @@ export function createUI(root: HTMLElement): UIController {
       }
       if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('pilot') === '1') {
         setPilotEnabled(true);
+      } else {
+        syncGateStudyUi();
       }
       anchors = resolveAnchors(nextApp.campus, {
         collisionWorld: nextApp.collisionWorld,
@@ -2047,5 +2170,6 @@ export function createUI(root: HTMLElement): UIController {
     setMode,
     focusMapPlace,
     setPilotEnabled,
+    syncGateStudyUi,
   };
 }

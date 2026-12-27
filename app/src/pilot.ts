@@ -5,15 +5,43 @@ import { LightingRig } from './lighting';
 import { R05_TRUNK_FOOTPRINTS } from './trunks';
 
 /**
- * Reversible Phase 4 Entrance Pilot (Main Gate G0 -> first Avenue stretch -> A Block crossing ONLY).
- * Zero external downloads, zero changes to assets/r05 or campus/r05.json, lazy-built on first enable.
- * Calling setEnabled(false) restores the exact baseline materials, sky, fog, sun, shadow frustum, and trees.
+ * Reversible Entrance Pilot & Local Gate Study Controller (Stage 07 | VJIT-R05-FIELD-02).
+ * - Zero external downloads, zero changes to assets/r05, campus/r05.json, or campus/overrides.json.
+ * - Normal pilot mode (?pilot=1) keeps ALL unsurveyed gate geometry studies strictly OFF (0.00 m).
+ * - Common +0.16 m study06 canopy uplift is NEVER applied.
+ * - Calling setEnabled(false) restores exact baseline materials, shadows, sky, fog, trees, and G0 vertices.
  */
+export interface GateStudyState {
+  boothForward: boolean; // 07-BOOTH: +1.50 m local +Z on left security room + booth lettering
+  leftRise: boolean; // 07-RISE: +1.10 m left canopy edge relative to right (right edge delta = 0.00 m)
+  leftDepth: boolean; // 07-DEPTH: +1.30 m left canopy front projection tapering to 0 at right
+}
+
 export interface EntrancePilotController {
   isEnabled: () => boolean;
-  setEnabled: (enabled: boolean) => void;
+  setEnabled: (enabled: boolean) => boolean;
+  getGateStudy: () => GateStudyState;
+  setGateStudy: (patch: Partial<GateStudyState>) => GateStudyState;
   getStats: () => PilotStats;
   dispose: () => void;
+}
+
+export interface AvenuePartitionStats {
+  totalOriginalTris: number;
+  removedTris: number;
+  keptTris: number;
+  totalComponents: number;
+  removedComponents: number;
+  partialComponents: number;
+  upperPartialComponents: number;
+  lowVegetationKept: number;
+  lowVegetationRemoved: number;
+  removedPerPilotTree: number[];
+}
+
+export interface AvenuePartitionResult {
+  perMeshKeepIndices: Map<THREE.Mesh, number[] | null>;
+  stats: AvenuePartitionStats;
 }
 
 export interface PilotStats {
@@ -25,13 +53,27 @@ export interface PilotStats {
   contactDecals: number;
   removedOriginalTris: number;
   keptOriginalTris: number;
+  totalComponents: number;
+  removedComponents: number;
+  partialComponents: number;
+  lowVegetationRemoved: number;
   pilotAddedTriangles: number;
   pilotMaterialsCloned: number;
+  shadowCastersScoped: number;
+  shadowCastersTotal: number;
+  buildMs: number;
   externalBytesTransferred: number;
+  gateStudy: GateStudyState;
+  gateStudyDeltasM: {
+    boothForwardM: number;
+    leftRiseM: number;
+    rightRiseM: number;
+    leftDepthM: number;
+  };
 }
 
-// First 8 avenue broadleaf trees closest to G0 (south of A Block crossing, Z >= -50).
-const PILOT_TREE_KEYS: readonly { lx: number; lz: number; r: number; topY: number; variant: number }[] = [
+// Eight approved pilot broadleaf tree positions matching R05_TRUNK_FOOTPRINTS['TREES'] verbatim.
+export const PILOT_TREE_KEYS: readonly { lx: number; lz: number; r: number; topY: number; variant: number }[] = [
   { lx: 39.92, lz: -11.0, r: 0.206, topY: 7.93, variant: 0 },
   { lx: 26.62, lz: -15.0, r: 0.127, topY: 4.93, variant: 1 },
   { lx: 39.92, lz: -20.18, r: 0.173, topY: 7.69, variant: 2 },
@@ -42,9 +84,19 @@ const PILOT_TREE_KEYS: readonly { lx: number; lz: number; r: number; topY: numbe
   { lx: 39.92, lz: -47.72, r: 0.199, topY: 7.44, variant: 2 },
 ];
 
-const PILOT_TREE_MATCH_RADIUS_M = 4.5;
+// Study trial values from 07-BOOTH / 07-RISE / 07-DEPTH & gate-comparison.json (OFF by default).
+export const GATE_STUDY_DELTAS = {
+  boothForwardM: 1.5,
+  leftRiseM: 1.1, // strictly left relative to right; common +0.16 m uplift stays disabled
+  leftDepthM: 1.3,
+} as const;
 
-/** Deterministic pseudo-random helper for repeatable foliage placement and tint variation. */
+const CANOPY_LEFT_X = -8.995;
+const CANOPY_RIGHT_X = 8.995;
+const CANOPY_BACK_Z = -7.007;
+const CANOPY_FRONT_Z = 1.197;
+
+/** Deterministic pseudo-random helper for repeatable foliage placement and texture generation. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -56,6 +108,57 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Generate a tiny seamless tileable procedural grain texture (1-tap hardware lookup on GPU). */
+function createTileableGrainTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const rand = mulberry32(4242);
+  // Tileable coarse+fine value noise blended cleanly
+  const coarse = new Float32Array(16 * 16);
+  for (let i = 0; i < coarse.length; i++) coarse[i] = rand();
+  const sampleCoarse = (u: number, v: number) => {
+    const x = u * 16;
+    const y = v * 16;
+    const x0 = Math.floor(x) & 15;
+    const y0 = Math.floor(y) & 15;
+    const x1 = (x0 + 1) & 15;
+    const y1 = (y0 + 1) & 15;
+    const fx = x - Math.floor(x);
+    const fy = y - Math.floor(y);
+    const sx = fx * fx * (3 - 2 * fx);
+    const sy = fy * fy * (3 - 2 * fy);
+    const a = coarse[y0 * 16 + x0];
+    const b = coarse[y0 * 16 + x1];
+    const d = coarse[y1 * 16 + x0];
+    const e = coarse[y1 * 16 + x1];
+    return (a + (b - a) * sx) * (1 - sy) + (d + (e - d) * sx) * sy;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const cVal = sampleCoarse(x / size, y / size);
+      const fVal = rand();
+      const g = Math.round(Math.max(0, Math.min(255, (cVal * 0.58 + fVal * 0.42) * 255)));
+      const idx = (y * size + x) * 4;
+      img.data[idx] = g;
+      img.data[idx + 1] = g;
+      img.data[idx + 2] = g;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
 /** Generate a tiny soft radial contact-shadow CanvasTexture (zero network transfer). */
 function createContactShadowTexture(): THREE.CanvasTexture {
   const size = 64;
@@ -64,8 +167,8 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   c.height = size;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(18, 24, 30, 0.48)');
-  grad.addColorStop(0.55, 'rgba(18, 24, 30, 0.20)');
+  grad.addColorStop(0, 'rgba(18, 24, 30, 0.50)');
+  grad.addColorStop(0.55, 'rgba(18, 24, 30, 0.21)');
   grad.addColorStop(1, 'rgba(18, 24, 30, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -74,9 +177,14 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Generate an alpha-tested botanical leaf-cluster card CanvasTexture (original procedural art). */
-function createLeafClusterTexture(seed: number, darkHex: string, lightHex: string): THREE.CanvasTexture {
-  const size = 128;
+/** Generate a detailed botanical alpha-tested leaf-spray CanvasTexture (original procedural art). */
+function createLeafClusterTexture(
+  seed: number,
+  deepHex: string,
+  midHex: string,
+  sunHex: string
+): THREE.CanvasTexture {
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -84,26 +192,57 @@ function createLeafClusterTexture(seed: number, darkHex: string, lightHex: strin
   ctx.clearRect(0, 0, size, size);
   const rand = mulberry32(seed);
 
-  // Subtle central twig stems
-  ctx.strokeStyle = '#4e3b2d';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(size * 0.5, size * 0.92);
-  ctx.lineTo(size * 0.5, size * 0.28);
-  ctx.stroke();
+  // Subtle branching twig sprays radiating outward from base center
+  ctx.strokeStyle = '#473628';
+  ctx.lineWidth = 3;
+  const sprigs = 7;
+  for (let s = 0; s < sprigs; s++) {
+    const baseAng = -Math.PI / 2 + (s - (sprigs - 1) / 2) * 0.42 + (rand() - 0.5) * 0.14;
+    const len = size * (0.34 + rand() * 0.13);
+    const sx = size * 0.5;
+    const sy = size * 0.78;
+    const ex = sx + Math.cos(baseAng) * len;
+    const ey = sy + Math.sin(baseAng) * len;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
 
-  // Layered elliptical leaves radiating naturally
-  for (let i = 0; i < 42; i++) {
+    // Pinnate neem/rain-tree leaflet pairs along each twig
+    const pairs = 5 + Math.floor(rand() * 3);
+    for (let p = 1; p <= pairs; p++) {
+      const t = p / (pairs + 0.5);
+      const px = sx + (ex - sx) * t;
+      const py = sy + (ey - sy) * t;
+      for (const side of [-1, 1]) {
+        const lAng = baseAng + side * (0.65 + rand() * 0.35);
+        const rx = 13 + rand() * 9;
+        const ry = 5 + rand() * 3.5;
+        ctx.save();
+        ctx.translate(px + Math.cos(lAng) * 8, py + Math.sin(lAng) * 8);
+        ctx.rotate(lAng);
+        const r = rand();
+        ctx.fillStyle = r < 0.35 ? deepHex : r < 0.78 ? midHex : sunHex;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // Soft layered inner foliage fill leaves so crowns read lush without solid-disc look
+  for (let i = 0; i < 48; i++) {
     const ang = rand() * Math.PI * 2;
-    const rad = Math.sqrt(rand()) * size * 0.36;
+    const rad = Math.sqrt(rand()) * size * 0.34;
     const lx = size * 0.5 + Math.cos(ang) * rad;
-    const ly = size * 0.48 + Math.sin(ang) * rad * 0.92;
-    const rx = 8 + rand() * 8;
-    const ry = 4 + rand() * 4.5;
+    const ly = size * 0.48 + Math.sin(ang) * rad * 0.88;
+    const rx = 12 + rand() * 10;
+    const ry = 5.5 + rand() * 4;
     ctx.save();
     ctx.translate(lx, ly);
-    ctx.rotate(ang + (rand() - 0.5) * 0.9);
-    ctx.fillStyle = i < 16 ? darkHex : lightHex;
+    ctx.rotate(ang + (rand() - 0.5) * 0.8);
+    ctx.fillStyle = i < 18 ? deepHex : i < 38 ? midHex : sunHex;
     ctx.beginPath();
     ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -112,6 +251,8 @@ function createLeafClusterTexture(seed: number, darkHex: string, lightHex: strin
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 2;
   return tex;
 }
@@ -123,10 +264,10 @@ function createSkyDome(): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
   c.height = 128;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0.0, '#6d9bd0');
-  grad.addColorStop(0.32, '#9ec2e4');
-  grad.addColorStop(0.50, '#d8e6f2');
-  grad.addColorStop(0.55, '#e2ebf2');
+  grad.addColorStop(0.0, '#6a98ce');
+  grad.addColorStop(0.32, '#9bc0e3');
+  grad.addColorStop(0.50, '#d9e7f3');
+  grad.addColorStop(0.55, '#e3ecf3');
   grad.addColorStop(1.0, '#cdd7dc');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 4, 128);
@@ -145,13 +286,17 @@ function createSkyDome(): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
   return { mesh, texture };
 }
 
+type GrainKind = 'granite' | 'asphalt' | 'paver' | 'stucco' | 'metal' | 'roof';
+
 /**
- * Inject metric world-space procedural grain into MeshStandardMaterial without altering UV0
- * or lettering meshes. Safe fallback on any WebGL driver (uses pure ALU hash noise).
+ * Inject world-space grain using a single shared tileable procedural CanvasTexture (1-tap lookup)
+ * instead of heavy per-pixel sin() ALU noise. Preserves UV0 and skips all lettering meshes.
+ * Slope-aligned corrugation for R8 hipped green sheet roofs matches M05 / 07-A.json.
  */
 function cloneWithMetricGrain(
   baseMat: THREE.MeshStandardMaterial,
-  kind: 'granite' | 'asphalt' | 'paver' | 'stucco' | 'metal' | 'roof'
+  kind: GrainKind,
+  grainTex: THREE.CanvasTexture
 ): THREE.MeshStandardMaterial {
   const m = baseMat.clone();
   m.name = `${baseMat.name || 'mat'}_pilot_${kind}`;
@@ -161,38 +306,42 @@ function cloneWithMetricGrain(
   if (kind === 'granite') {
     m.roughness = 0.88;
     m.metalness = 0.05;
-    scale = 2.6;
-    strength = 0.14;
+    scale = 0.48;
+    strength = 0.16;
   } else if (kind === 'asphalt') {
-    m.roughness = 0.92;
+    m.roughness = 0.93;
     m.metalness = 0.02;
-    scale = 3.5;
-    strength = 0.11;
+    scale = 0.55;
+    strength = 0.14;
   } else if (kind === 'paver') {
     m.roughness = 0.86;
     m.metalness = 0.02;
-    scale = 1.4;
-    strength = 0.10;
+    scale = 0.28;
+    strength = 0.11;
   } else if (kind === 'stucco') {
-    m.roughness = 0.9;
+    m.roughness = 0.91;
     m.metalness = 0.0;
-    scale = 1.8;
-    strength = 0.05;
+    scale = 0.32;
+    strength = 0.06;
   } else if (kind === 'metal') {
-    m.roughness = 0.48;
-    m.metalness = 0.22;
-    scale = 1.2;
-    strength = 0.04;
+    m.roughness = 0.46;
+    m.metalness = 0.24;
+    scale = 0.25;
+    strength = 0.05;
   } else if (kind === 'roof') {
     m.roughness = 0.62;
     m.metalness = 0.18;
-    scale = 2.2;
-    strength = 0.06;
+    scale = 0.38;
+    strength = 0.08;
   }
 
-  // Shared cache key per material kind so Three.js compiles only 6 shader programs instead of 40.
-  m.customProgramCacheKey = () => `vj_pilot_grain_${kind}`;
+  // All six finishes use the same shader. The mode is constant for the
+  // whole draw, and each material keeps its own scale and contrast.
+  const mode = { granite: 1, paver: 2, asphalt: 3, roof: 4, stucco: 0, metal: 0 }[kind];
+  m.customProgramCacheKey = () => 'vj_pilot_texgrain';
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.uPilotGrain = { value: grainTex };
+    shader.uniforms.uPilotFinish = { value: new THREE.Vector3(scale, strength, mode) };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -206,42 +355,39 @@ function cloneWithMetricGrain(
       .replace(
         '#include <common>',
         `#include <common>
+uniform sampler2D uPilotGrain;
+uniform vec3 uPilotFinish;
 varying vec3 vPilotWorldPos;
-varying vec3 vPilotWorldNorm;
-float vjHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-float vjNoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(vjHash(i), vjHash(i + vec2(1.0, 0.0)), f.x),
-             mix(vjHash(i + vec2(0.0, 1.0)), vjHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}`
+varying vec3 vPilotWorldNorm;`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
 {
-  vec3 wp = vPilotWorldPos * ${scale.toFixed(2)};
+  vec3 wp = vPilotWorldPos * uPilotFinish.x;
   vec3 wn = abs(vPilotWorldNorm);
   vec2 uvG = wn.y > 0.6 ? wp.xz : (wn.x > wn.z ? wp.zy : wp.xy);
-  float n1 = vjNoise(uvG * 2.0);
-  float n2 = vjNoise(uvG * 7.5 + 13.7);
-  float n = (n1 * 0.6 + n2 * 0.4) - 0.5;
-  ${
-    kind === 'granite'
-      ? `float seam = smoothstep(0.0, 0.025, abs(fract(vPilotWorldPos.y * 0.85) - 0.5));
-         diffuseColor.rgb *= (1.0 + n * ${strength.toFixed(2)}) * mix(0.88, 1.0, seam);`
-      : kind === 'paver'
-        ? `vec2 cell = abs(fract(vPilotWorldPos.xz * 0.72) - 0.5);
-           float j = smoothstep(0.46, 0.495, max(cell.x, cell.y));
-           diffuseColor.rgb *= (1.0 + n * ${strength.toFixed(2)}) * mix(1.0, 0.90, j);`
-        : kind === 'asphalt'
-          ? `float track = 1.0 - 0.06 * exp(-pow((abs(vPilotWorldPos.x - 33.2) - 1.55) * 1.4, 2.0));
-             diffuseColor.rgb *= (1.0 + n * ${strength.toFixed(2)}) * track;`
-          : kind === 'roof'
-            ? `float rib = sin(vPilotWorldPos.z * 18.0) * 0.5 + 0.5;
-               diffuseColor.rgb *= (1.0 + n * ${strength.toFixed(2)} + (rib - 0.5) * 0.05);`
-            : `diffuseColor.rgb *= (1.0 + n * ${strength.toFixed(2)});`
+  float n = texture2D(uPilotGrain, uvG).r - 0.5;
+  float grain = 1.0 + n * uPilotFinish.y;
+  if (uPilotFinish.z == 1.0) {
+    float seam = smoothstep(0.0, 0.022, abs(fract(vPilotWorldPos.y * 0.85) - 0.5));
+    grain *= mix(0.86, 1.0, seam);
+  } else if (uPilotFinish.z == 2.0) {
+    vec2 cell = abs(fract(vPilotWorldPos.xz * 0.72) - 0.5);
+    float joint = smoothstep(0.455, 0.495, max(cell.x, cell.y));
+    grain *= mix(1.0, 0.89, joint);
+  } else if (uPilotFinish.z == 3.0) {
+    float lateral = abs(vPilotWorldPos.x - 33.2);
+    float wheel = (lateral - 1.55) * 1.4;
+    float track = 1.0 - 0.075 * exp(-wheel * wheel);
+    grain = (grain + smoothstep(2.6, 3.9, lateral) * 0.045) * track;
+  } else if (uPilotFinish.z == 4.0) {
+    vec2 nXZ = vPilotWorldNorm.xz;
+    float nLen = length(nXZ);
+    vec2 across = nLen > 0.05 ? vec2(-nXZ.y, nXZ.x) / nLen : vec2(1.0, 0.0);
+    grain += sin(dot(vPilotWorldPos.xz, across) * 16.5) * 0.0325;
   }
+  diffuseColor.rgb *= grain;
 }`
       );
   };
@@ -250,87 +396,249 @@ float vjNoise(vec2 p) {
 }
 
 /**
- * Surgically partition a single merged `TREES / Avenue` primitive geometry into pilot-excluded
- * triangles vs kept triangles using connected vertex/triangle components near the 8 pilot trunks.
- * Preserves all low hedge/shrub components (`maxY < 1.8`) and all distant trees untouched.
+ * Whole-component classification across ALL material primitives of `TREES / Avenue`.
+ * Welds duplicated vertices at material/normal seams (1 mm quantization) via union-find so
+ * each tree's Bark trunk, Ivory base, Wood branches, and all 5 crown lobes (including lobes
+ * that reuse the Hedge material) are classified atomically as whole components.
+ *
+ * Guarantees:
+ * - Zero partially split connected components (never leaves floating crown triangle slivers)
+ * - Zero unintended removal of low vegetation / hedges / shrubs (`maxY < 2.25`)
+ * - All 52 unaffected avenue trees remain 100% intact
  */
-export function splitAvenueMeshTriangles(
-  mesh: THREE.Mesh,
+export function partitionAvenueMeshes(
+  aveObj: THREE.Object3D,
   parentWorldInv: THREE.Matrix4,
   pilotCenters: readonly { lx: number; lz: number }[],
-  matchRadiusM = PILOT_TREE_MATCH_RADIUS_M
-): { keptGeometry: THREE.BufferGeometry | null; removedTris: number; keptTris: number } {
-  const geo = mesh.geometry;
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const index = geo.index;
-  const triCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3);
-  if (triCount === 0) return { keptGeometry: null, removedTris: 0, keptTris: 0 };
+  allAvenueTrunks: readonly { lx: number; lz: number }[] = R05_TRUNK_FOOTPRINTS['TREES'].filter(
+    ([lx, lz]) => lx >= 22 && lx <= 49 && lz >= -375 && lz <= -6
+  ).map(([lx, lz]) => ({ lx, lz }))
+): AvenuePartitionResult {
+  const meshes: THREE.Mesh[] = [];
+  aveObj.traverse((o) => {
+    if (o instanceof THREE.Mesh) meshes.push(o);
+  });
 
-  const matName = (Array.isArray(mesh.material) ? mesh.material[0]?.name : mesh.material?.name) ?? '';
-  // Never strip hedge rows that line the avenue beside the road.
-  if (/hedge/i.test(matName)) {
-    return { keptGeometry: null, removedTris: 0, keptTris: triCount };
+  interface TriRef {
+    mi: number;
+    t: number;
+    i0: number;
+    i1: number;
+    i2: number;
+    matName: string;
+    cx: number;
+    cz: number;
+    minY: number;
+    maxY: number;
   }
 
-  const toParent = new THREE.Matrix4().multiplyMatrices(parentWorldInv, mesh.matrixWorld);
+  const allTris: TriRef[] = [];
+  const meshTriTotals = new Array<number>(meshes.length).fill(0);
+  const vtxToTri = new Map<string, number[]>();
   const v = new THREE.Vector3();
+  const toParent = new THREE.Matrix4();
 
-  // Read triangle centroids and heights in TREES parent-local space.
-  const keepIndices: number[] = [];
-  let removedTris = 0;
+  for (let mi = 0; mi < meshes.length; mi++) {
+    const m = meshes[mi];
+    const matName = (Array.isArray(m.material) ? m.material[0]?.name : m.material?.name) ?? '';
+    const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+    const idx = m.geometry.index;
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+    meshTriTotals[mi] = triCount;
+    toParent.multiplyMatrices(parentWorldInv, m.matrixWorld);
 
-  // Quick spatial grid check for pilot tree trunks (first 8 avenue trees are well spaced >= 9m along Z).
-  for (let t = 0; t < triCount; t++) {
-    const i0 = index ? index.getX(t * 3) : t * 3;
-    const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
-    const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2;
-
-    let cx = 0;
-    let cz = 0;
-    let maxY = -Infinity;
-    for (const vi of [i0, i1, i2]) {
-      v.fromBufferAttribute(pos, vi).applyMatrix4(toParent);
-      cx += v.x;
-      cz += v.z;
-      if (v.y > maxY) maxY = v.y;
-    }
-    cx /= 3;
-    cz /= 3;
-
-    // Only exclude triangles belonging to the 8 pilot tree footprints (protecting distant Z < -51).
-    let inPilotTree = false;
-    if (cz >= -51.5 && cz <= -6.5) {
-      for (const p of pilotCenters) {
-        const dx = cx - p.lx;
-        const dz = cz - p.lz;
-        // Larger radius allowed for high crown leaves, tighter for bark/base.
-        const r = maxY > 2.2 ? matchRadiusM : 0.95;
-        if (dx * dx + dz * dz <= r * r) {
-          inPilotTree = true;
-          break;
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3;
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      let cx = 0;
+      let cz = 0;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      const gId = allTris.length;
+      for (const vi of [i0, i1, i2]) {
+        v.fromBufferAttribute(pos, vi).applyMatrix4(toParent);
+        cx += v.x;
+        cz += v.z;
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+        const key = `${Math.round(v.x * 1000)},${Math.round(v.y * 1000)},${Math.round(v.z * 1000)}`;
+        let list = vtxToTri.get(key);
+        if (!list) {
+          list = [];
+          vtxToTri.set(key, list);
         }
+        list.push(gId);
+      }
+      allTris.push({ mi, t, i0, i1, i2, matName, cx: cx / 3, cz: cz / 3, minY, maxY });
+    }
+  }
+
+  // Union-Find connecting triangles that share welded 3D vertices across any material seam.
+  const uf = new Int32Array(allTris.length);
+  for (let i = 0; i < uf.length; i++) uf[i] = i;
+  const find = (x: number): number => {
+    while (uf[x] !== x) {
+      uf[x] = uf[uf[x]];
+      x = uf[x];
+    }
+    return x;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) uf[ra] = rb;
+  };
+  for (const list of vtxToTri.values()) {
+    for (let i = 1; i < list.length; i++) union(list[0], list[i]);
+  }
+
+  interface Comp {
+    tris: number[];
+    mats: Set<string>;
+    sumX: number;
+    sumZ: number;
+    minY: number;
+    maxY: number;
+    isLowVegetation: boolean;
+  }
+  const comps = new Map<number, Comp>();
+  for (let i = 0; i < allTris.length; i++) {
+    const r = find(i);
+    let c = comps.get(r);
+    if (!c) {
+      c = { tris: [], mats: new Set(), sumX: 0, sumZ: 0, minY: Infinity, maxY: -Infinity, isLowVegetation: false };
+      comps.set(r, c);
+    }
+    const tr = allTris[i];
+    c.tris.push(i);
+    c.mats.add(tr.matName);
+    c.sumX += tr.cx;
+    c.sumZ += tr.cz;
+    if (tr.minY < c.minY) c.minY = tr.minY;
+    if (tr.maxY > c.maxY) c.maxY = tr.maxY;
+  }
+
+  const removeMask = new Uint8Array(allTris.length);
+  const removedPerPilotTree = new Array<number>(pilotCenters.length).fill(0);
+
+  for (const c of comps.values()) {
+    const cx = c.sumX / c.tris.length;
+    const cz = c.sumZ / c.tris.length;
+    const isBarkOrBase = c.mats.size === 1 && (c.mats.has('Bark') || c.mats.has('Ivory'));
+    c.isLowVegetation = !isBarkOrBase && c.minY < 1.9 && c.maxY < 2.25;
+
+    if (c.isLowVegetation) {
+      continue;
+    }
+
+    // Assign each tree component atomically to its nearest trunk among ALL avenue trees.
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < allAvenueTrunks.length; i++) {
+      const d = Math.hypot(cx - allAvenueTrunks[i].lx, cz - allAvenueTrunks[i].lz);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
       }
     }
 
-    if (inPilotTree) {
-      removedTris++;
-    } else {
-      keepIndices.push(i0, i1, i2);
+    if (bestIdx >= 0 && bestDist <= 4.5) {
+      const trunk = allAvenueTrunks[bestIdx];
+      const pi = pilotCenters.findIndex(
+        (p) => Math.hypot(p.lx - trunk.lx, p.lz - trunk.lz) < 0.05
+      );
+      if (pi >= 0) {
+        removedPerPilotTree[pi] += c.tris.length;
+        for (const gi of c.tris) removeMask[gi] = 1;
+      }
     }
   }
 
-  if (removedTris === 0) {
-    return { keptGeometry: null, removedTris: 0, keptTris: triCount };
+  // Build per-mesh keep index buffers (null when mesh is untouched).
+  const keepBuckets: number[][] = meshes.map(() => []);
+  const meshRemovedCounts = new Array<number>(meshes.length).fill(0);
+  for (let gi = 0; gi < allTris.length; gi++) {
+    const tr = allTris[gi];
+    if (removeMask[gi]) {
+      meshRemovedCounts[tr.mi]++;
+    } else {
+      keepBuckets[tr.mi].push(tr.i0, tr.i1, tr.i2);
+    }
   }
 
-  const keptGeometry = geo.clone();
-  keptGeometry.setIndex(keepIndices);
-  keptGeometry.computeBoundingSphere();
-  keptGeometry.computeBoundingBox();
-  return { keptGeometry, removedTris, keptTris: Math.floor(keepIndices.length / 3) };
+  const perMeshKeepIndices = new Map<THREE.Mesh, number[] | null>();
+  for (let mi = 0; mi < meshes.length; mi++) {
+    perMeshKeepIndices.set(
+      meshes[mi],
+      meshRemovedCounts[mi] > 0 ? keepBuckets[mi] : null
+    );
+  }
+
+  // Derive every audit statistic directly from the actual emitted perMeshKeepIndices buffers.
+  const keptTriSets: (Set<string> | null)[] = meshes.map((m) => {
+    const ki = perMeshKeepIndices.get(m);
+    if (!ki) return null;
+    const s = new Set<string>();
+    for (let i = 0; i < ki.length; i += 3) {
+      s.add(`${ki[i]},${ki[i + 1]},${ki[i + 2]}`);
+    }
+    return s;
+  });
+
+  let partialComponents = 0;
+  let upperPartialComponents = 0;
+  let removedComponents = 0;
+  let removedTrisActual = 0;
+  let keptTrisActual = 0;
+  let lowVegetationKept = 0;
+  let lowVegetationRemoved = 0;
+
+  for (const c of comps.values()) {
+    let rem = 0;
+    let kept = 0;
+    for (const gi of c.tris) {
+      const tr = allTris[gi];
+      const ks = keptTriSets[tr.mi];
+      const isKept = ks === null || ks.has(`${tr.i0},${tr.i1},${tr.i2}`);
+      if (isKept) kept++;
+      else rem++;
+    }
+    removedTrisActual += rem;
+    keptTrisActual += kept;
+    if (rem === c.tris.length) removedComponents++;
+    if (rem > 0 && rem < c.tris.length) {
+      partialComponents++;
+      if (c.maxY > 2.2) upperPartialComponents++;
+    }
+    if (c.isLowVegetation) {
+      if (rem > 0) lowVegetationRemoved++;
+      else lowVegetationKept++;
+    }
+  }
+
+  return {
+    perMeshKeepIndices,
+    stats: {
+      totalOriginalTris: allTris.length,
+      removedTris: removedTrisActual,
+      keptTris: keptTrisActual,
+      totalComponents: comps.size,
+      removedComponents,
+      partialComponents,
+      upperPartialComponents,
+      lowVegetationKept,
+      lowVegetationRemoved,
+      removedPerPilotTree,
+    },
+  };
 }
 
-/** Build instanced procedural botanical broadleaf trees aligned exactly with R05 trunk coords. */
+/**
+ * Build lush, organic instanced broadleaf trees aligned exactly with the 8 R05 trunk coords.
+ * Includes tapered trunks, varied whitewashed bases, arching boughs, and layered curved leaf
+ * sprays with horizontal crown-cap cards so both street-level and elevated views look natural.
+ */
 function buildPilotTreesGroup(
   sampleGround: GroundSampler,
   treesRoot: THREE.Object3D
@@ -339,11 +647,11 @@ function buildPilotTreesGroup(
   group.name = 'PilotAvenueFoliage';
 
   const count = PILOT_TREE_KEYS.length;
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x674b39, roughness: 0.92, metalness: 0 });
-  const basePaintMat = new THREE.MeshStandardMaterial({ color: 0xebe8df, roughness: 0.9, metalness: 0 });
-  const leafTexA = createLeafClusterTexture(101, '#2f653b', '#4d8a4d');
-  const leafTexB = createLeafClusterTexture(202, '#356d3e', '#61994e');
-  const leafTexC = createLeafClusterTexture(303, '#2b593a', '#447b49');
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4434, roughness: 0.94, metalness: 0 });
+  const basePaintMat = new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.92, metalness: 0 });
+  const leafTexA = createLeafClusterTexture(101, '#265331', '#3f7640', '#609850');
+  const leafTexB = createLeafClusterTexture(202, '#2d5c34', '#4a8543', '#73a655');
+  const leafTexC = createLeafClusterTexture(303, '#224a30', '#386b3e', '#568d4b');
 
   const leafMats = [leafTexA, leafTexB, leafTexC].map(
     (tex) =>
@@ -351,34 +659,38 @@ function buildPilotTreesGroup(
         map: tex,
         alphaTest: 0.42,
         side: THREE.DoubleSide,
-        roughness: 0.85,
+        roughness: 0.86,
         metalness: 0.0,
       })
   );
 
-  // Unit geometry prototypes (multi-sided bark cylinder + painted base + curved canopy card)
-  const baseGeo = new THREE.CylinderGeometry(0.19, 0.23, 1.35, 8);
-  const trunkGeo = new THREE.CylinderGeometry(0.11, 0.19, 1.0, 8);
-  const cardGeo = new THREE.PlaneGeometry(2.6, 2.35, 2, 2);
-  // Gently bend each leaf card so crowns read fuller from side angles.
+  // Tapered geometries (smooth lower base + upper trunk + arching branches + curved spray card)
+  const baseGeo = new THREE.CylinderGeometry(0.19, 0.24, 1.0, 8);
+  const trunkGeo = new THREE.CylinderGeometry(0.085, 0.19, 1.0, 8);
+  const branchGeo = new THREE.CylinderGeometry(0.032, 0.075, 1.0, 6);
+  const cardGeo = new THREE.PlaneGeometry(2.75, 2.45, 2, 2);
   const cPos = cardGeo.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < cPos.count; i++) {
     const px = cPos.getX(i);
     const py = cPos.getY(i);
-    cPos.setZ(i, -(px * px * 0.08 + py * py * 0.05));
+    cPos.setZ(i, -(px * px * 0.075 + py * py * 0.055));
   }
   cardGeo.computeVertexNormals();
 
+  const boughsPerTree = 5;
+  const sideCardsPerTree = 22;
+  const capCardsPerTree = 10;
+  const cardsPerTree = sideCardsPerTree + capCardsPerTree;
+
   const baseInst = new THREE.InstancedMesh(baseGeo, basePaintMat, count);
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-  const branchInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count * 3);
+  const branchInst = new THREE.InstancedMesh(branchGeo, trunkMat, count * boughsPerTree);
   baseInst.castShadow = true;
   baseInst.receiveShadow = true;
   trunkInst.castShadow = true;
   trunkInst.receiveShadow = true;
   branchInst.castShadow = true;
 
-  const cardsPerTree = 22;
   const bucketCounts = [0, 0, 0];
   for (const t of PILOT_TREE_KEYS) bucketCounts[t.variant] += cardsPerTree;
 
@@ -397,60 +709,73 @@ function buildPilotTreesGroup(
   PILOT_TREE_KEYS.forEach((tr, idx) => {
     const [wx, wz] = localToWorldXZ(treesRoot, tr.lx, tr.lz);
     const gy = sampleGround(wx, wz) ?? 0.1;
-    const rand = mulberry32(1000 + idx * 97);
-    const rScale = Math.max(0.85, Math.min(1.3, tr.r / 0.18));
-    const trunkH = Math.max(3.6, tr.topY - 1.1);
+    const rand = mulberry32(1400 + idx * 97);
+    const rScale = Math.max(0.84, Math.min(1.28, tr.r / 0.18));
+    const paintH = 1.15 + rand() * 0.22;
+    const trunkH = Math.max(3.4, tr.topY - 0.8);
 
-    // Painted lower trunk base (matches real VJIT campus whitewashed lower trunks)
-    dummy.position.set(wx, gy + 0.675, wz);
+    // Subtle organic whitewashed base height variation
+    dummy.position.set(wx, gy + paintH * 0.5, wz);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    dummy.scale.set(rScale, 1, rScale);
+    dummy.scale.set(rScale, paintH, rScale);
     dummy.updateMatrix();
     baseInst.setMatrixAt(idx, dummy.matrix);
 
-    // Main bark trunk above base
-    dummy.position.set(wx, gy + 1.2 + trunkH * 0.36, wz);
-    dummy.rotation.set((rand() - 0.5) * 0.05, rand() * Math.PI * 2, (rand() - 0.5) * 0.05);
-    dummy.scale.set(rScale, trunkH * 0.72, rScale);
+    // Tapered upper trunk with slight natural lean
+    dummy.position.set(wx, gy + paintH + trunkH * 0.34, wz);
+    dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+    dummy.scale.set(rScale, trunkH * 0.68, rScale);
     dummy.updateMatrix();
     trunkInst.setMatrixAt(idx, dummy.matrix);
 
-    // Three primary angled boughs radiating into the canopy
-    const forkY = gy + 1.2 + trunkH * 0.55;
-    for (let b = 0; b < 3; b++) {
-      const bAng = (b / 3) * Math.PI * 2 + rand() * 0.6;
-      const tilt = 0.42 + rand() * 0.25;
-      const bLen = 1.9 + rand() * 0.8;
+    // Five arching primary boughs tucked cleanly into the crown interior (no cut stubs!)
+    const forkY = gy + paintH + trunkH * 0.52;
+    for (let b = 0; b < boughsPerTree; b++) {
+      const bAng = (b / boughsPerTree) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+      const tilt = 0.46 + rand() * 0.28;
+      const bLen = 1.65 + rand() * 0.65;
       dummy.position.set(
         wx + Math.cos(bAng) * bLen * 0.28,
-        forkY + bLen * 0.42,
+        forkY + bLen * 0.4,
         wz + Math.sin(bAng) * bLen * 0.28
       );
       dummy.rotation.set(Math.sin(bAng) * tilt, bAng, -Math.cos(bAng) * tilt);
-      dummy.scale.set(0.55 * rScale, bLen, 0.55 * rScale);
+      dummy.scale.set(0.85 * rScale, bLen, 0.85 * rScale);
       dummy.updateMatrix();
       branchInst.setMatrixAt(branchIdx++, dummy.matrix);
     }
 
-    // Layered botanical alpha-tested leaf cluster cards forming an irregular organic crown
-    const crownCenterY = gy + Math.max(4.6, tr.topY * 0.88);
-    const crownRx = 2.6 + rand() * 0.9;
-    const crownRy = 1.7 + rand() * 0.65;
+    const crownCenterY = gy + Math.max(4.6, tr.topY * 0.90);
+    const crownRx = 2.7 + rand() * 0.95;
+    const crownRy = 1.8 + rand() * 0.65;
     const im = leafInsts[tr.variant];
-    for (let c = 0; c < cardsPerTree; c++) {
-      const theta = rand() * Math.PI * 2;
-      const phi = (rand() - 0.35) * Math.PI * 0.8;
-      const rad = 0.25 + Math.pow(rand(), 0.7) * 0.85;
+
+    // 22 angled outer/interior foliage spray cards
+    for (let c = 0; c < sideCardsPerTree; c++) {
+      const theta = (c / sideCardsPerTree) * Math.PI * 2 + (rand() - 0.5) * 0.5;
+      const phi = (rand() - 0.35) * Math.PI * 0.72;
+      const rad = 0.22 + Math.pow(rand(), 0.72) * 0.84;
       const cx = wx + Math.cos(theta) * Math.cos(phi) * crownRx * rad;
       const cy = crownCenterY + Math.sin(phi) * crownRy * rad;
       const cz = wz + Math.sin(theta) * Math.cos(phi) * crownRx * rad;
-      const s = 0.82 + rand() * 0.52;
+      const s = 0.88 + rand() * 0.52;
       dummy.position.set(cx, cy, cz);
-      dummy.rotation.set(
-        (rand() - 0.5) * 1.1,
-        rand() * Math.PI * 2,
-        (rand() - 0.5) * 0.9
-      );
+      dummy.rotation.set((rand() - 0.5) * 1.15, rand() * Math.PI * 2, (rand() - 0.5) * 0.9);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      im.setMatrixAt(leafCursor[tr.variant]++, dummy.matrix);
+    }
+
+    // 10 near-horizontal crown-cap cards so overhead/elevated views read dense and organic
+    for (let c = 0; c < capCardsPerTree; c++) {
+      const theta = (c / capCardsPerTree) * Math.PI * 2 + (rand() - 0.5) * 0.4;
+      const rad = (c < 2 ? 0.12 : 0.48) + rand() * 0.36;
+      const cx = wx + Math.cos(theta) * crownRx * rad;
+      const cy = crownCenterY + crownRy * (c < 2 ? 0.65 : 0.25 + rand() * 0.38);
+      const cz = wz + Math.sin(theta) * crownRx * rad;
+      const s = 1.05 + rand() * 0.42;
+      dummy.position.set(cx, cy, cz);
+      dummy.rotation.set(-Math.PI * 0.42 + (rand() - 0.5) * 0.35, rand() * Math.PI * 2, (rand() - 0.5) * 0.3);
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       im.setMatrixAt(leafCursor[tr.variant]++, dummy.matrix);
@@ -469,13 +794,13 @@ function buildPilotTreesGroup(
   const addedTriangles =
     count * triCountOf(baseGeo) +
     count * triCountOf(trunkGeo) +
-    count * 3 * triCountOf(trunkGeo) +
+    count * boughsPerTree * triCountOf(branchGeo) +
     count * cardsPerTree * triCountOf(cardGeo);
 
   return { group, addedTriangles, textures: [leafTexA, leafTexB, leafTexC] };
 }
 
-/** Build radial contact-shade decals under G0 piers/columns and first avenue trunks (all tiers). */
+/** Build subtle radial contact-shade decals under G0 piers/columns and first avenue trunks. */
 function buildContactShadeGroup(
   campus: CampusState,
   sampleGround: GroundSampler
@@ -537,15 +862,143 @@ function buildContactShadeGroup(
   return { group, count: entries.length, texture };
 }
 
+/**
+ * Subtle matte ochre horizontal accent band along A Block (R8) east & south frontage (07-A / P05),
+ * positioned strictly at Y = 3.22 m (below A BLOCK sign Y 3.45–3.76 and above ground windows Y <= 2.95).
+ */
+function buildR8OchreBand(campus: CampusState): THREE.Group | null {
+  const r8 = campus.rootById.get('R8');
+  if (!r8) return null;
+  const grp = new THREE.Group();
+  grp.name = 'PilotR8OchreBand';
+  const mat = new THREE.MeshStandardMaterial({ color: 0xc89238, roughness: 0.88, metalness: 0.0 });
+  const h = 0.14;
+  const t = 0.05;
+  const yLocal = 3.22;
+  // Local R8 coordinates (origin [-0.5, 0, -57.5], width 37 [-18.5..18.5], depth 59 [-29.5..29.5])
+  const eastNorth = new THREE.Mesh(new THREE.BoxGeometry(t, h, 26.2), mat);
+  eastNorth.position.set(18.52, yLocal, -16.4);
+  const eastSouth = new THREE.Mesh(new THREE.BoxGeometry(t, h, 26.2), mat);
+  eastSouth.position.set(18.52, yLocal, 16.4);
+  const southWest = new THREE.Mesh(new THREE.BoxGeometry(15.2, h, t), mat);
+  southWest.position.set(-10.9, yLocal, 29.52);
+  const southEast = new THREE.Mesh(new THREE.BoxGeometry(15.2, h, t), mat);
+  southEast.position.set(10.9, yLocal, 29.52);
+  grp.add(eastNorth, eastSouth, southWest, southEast);
+  grp.visible = false;
+  r8.add(grp);
+  return grp;
+}
+
+/**
+ * Pure geometry modifier for independent, reversible G0 study trials (07-BOOTH, 07-RISE, 07-DEPTH).
+ * Always computes positions from saved immutable baseline Float32Arrays — never compounds, never
+ * applies the unauthorized common +0.16 m uplift, and restores bit-exact positions on undo.
+ */
+export interface GateStudyTarget {
+  mesh: THREE.Mesh;
+  role: 'booth' | 'canopy' | 'nameSign' | 'pierColumns';
+  basePositions: Float32Array;
+  ownerName: string;
+}
+
+export function applyGateStudyToTargets(
+  targets: readonly GateStudyTarget[],
+  study: GateStudyState,
+  g0RootInv: THREE.Matrix4
+): { boothForwardM: number; leftRiseM: number; rightRiseM: number; leftDepthM: number } {
+  const boothD = study.boothForward ? GATE_STUDY_DELTAS.boothForwardM : 0;
+  const riseD = study.leftRise ? GATE_STUDY_DELTAS.leftRiseM : 0;
+  const depthD = study.leftDepth ? GATE_STUDY_DELTAS.leftDepthM : 0;
+
+  const tmp = new THREE.Vector3();
+  const toG0 = new THREE.Matrix4();
+  const fromG0 = new THREE.Matrix4();
+
+  for (const tgt of targets) {
+    const pos = tgt.mesh.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    arr.set(tgt.basePositions);
+
+    if (boothD === 0 && riseD === 0 && depthD === 0) {
+      pos.needsUpdate = true;
+      tgt.mesh.geometry.computeBoundingBox();
+      tgt.mesh.geometry.computeBoundingSphere();
+      continue;
+    }
+
+    toG0.multiplyMatrices(g0RootInv, tgt.mesh.matrixWorld);
+    fromG0.copy(toG0).invert();
+
+    for (let i = 0; i < pos.count; i++) {
+      tmp.set(arr[i * 3], arr[i * 3 + 1], arr[i * 3 + 2]).applyMatrix4(toG0);
+
+      if (tgt.role === 'booth' && boothD !== 0) {
+        tmp.z += boothD;
+      } else if (tgt.role === 'canopy') {
+        const xFrac = Math.max(0, Math.min(1, (CANOPY_RIGHT_X - tmp.x) / (CANOPY_RIGHT_X - CANOPY_LEFT_X)));
+        if (riseD !== 0) {
+          tmp.y += riseD * xFrac;
+        }
+        if (depthD !== 0) {
+          const zFrac = Math.max(0, Math.min(1, (tmp.z - CANOPY_BACK_Z) / (CANOPY_FRONT_Z - CANOPY_BACK_Z)));
+          tmp.z += depthD * xFrac * zFrac;
+        }
+      } else if (tgt.role === 'nameSign') {
+        const xFrac = Math.max(0, Math.min(1, (CANOPY_RIGHT_X - tmp.x) / (CANOPY_RIGHT_X - CANOPY_LEFT_X)));
+        if (riseD !== 0) {
+          tmp.y += riseD * xFrac;
+        }
+        if (depthD !== 0) {
+          // Shift lettering along front beam without stretching letter width/aspect
+          tmp.z += depthD * xFrac;
+        }
+      } else if (tgt.role === 'pierColumns' && riseD !== 0) {
+        // Keep left rear column / upper bearing joined to raised beam while grounding base at Y = 0
+        if (tmp.x < -4.0 && tmp.y > 4.2) {
+          const yFrac = Math.max(0, Math.min(1, (tmp.y - 4.2) / (6.38 - 4.2)));
+          const xFrac = Math.max(0, Math.min(1, (CANOPY_RIGHT_X - tmp.x) / (CANOPY_RIGHT_X - CANOPY_LEFT_X)));
+          tmp.y += riseD * xFrac * yFrac;
+        }
+      }
+
+      tmp.applyMatrix4(fromG0);
+      arr[i * 3] = tmp.x;
+      arr[i * 3 + 1] = tmp.y;
+      arr[i * 3 + 2] = tmp.z;
+    }
+
+    pos.needsUpdate = true;
+    tgt.mesh.geometry.computeBoundingBox();
+    tgt.mesh.geometry.computeBoundingSphere();
+  }
+
+  return {
+    boothForwardM: boothD,
+    leftRiseM: riseD,
+    rightRiseM: 0, // unauthorized common +0.16 m uplift stays strictly disabled
+    leftDepthM: depthD,
+  };
+}
+
 export function createEntrancePilot(
   scene: THREE.Scene,
   renderer: THREE.WebGLRenderer,
   lighting: LightingRig,
   campus: CampusState,
-  sampleGround: GroundSampler
+  sampleGround: GroundSampler,
+  onBoothStudyDelta?: (boothForwardM: number) => boolean | void
 ): EntrancePilotController {
   let enabled = false;
   let built = false;
+  let buildMs = 0;
+
+  let gateStudy: GateStudyState = {
+    boothForward: false,
+    leftRise: false,
+    leftDepth: false,
+  };
+  let lastDeltas = { boothForwardM: 0, leftRiseM: 0, rightRiseM: 0, leftDepthM: 0 };
 
   // Saved baseline state for exact rollback on toggle OFF
   const baseBg = scene.background instanceof THREE.Color ? scene.background.clone() : new THREE.Color(0xdce6f0);
@@ -564,19 +1017,71 @@ export function createEntrancePilot(
     normalBias: lighting.sun.shadow.normalBias,
   };
 
+  let grainTex: THREE.CanvasTexture | null = null;
   let sky: { mesh: THREE.Mesh; texture: THREE.CanvasTexture } | null = null;
   let contact: { group: THREE.Group; count: number; texture: THREE.CanvasTexture } | null = null;
   let trees: { group: THREE.Group; addedTriangles: number; textures: THREE.Texture[] } | null = null;
+  let r8Band: THREE.Group | null = null;
+  let partitionStats: AvenuePartitionStats = {
+    totalOriginalTris: 0,
+    removedTris: 0,
+    keptTris: 0,
+    totalComponents: 0,
+    removedComponents: 0,
+    partialComponents: 0,
+    upperPartialComponents: 0,
+    lowVegetationKept: 0,
+    lowVegetationRemoved: 0,
+    removedPerPilotTree: [],
+  };
+
   const materialSwaps: { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[]; pilot: THREE.Material | THREE.Material[] }[] = [];
   const treeSwaps: { orig: THREE.Mesh; filtered: THREE.Mesh }[] = [];
   const createdMaterials: THREE.Material[] = [];
+  const shadowSaved: { mesh: THREE.Mesh; castShadow: boolean }[] = [];
+  let shadowCastersScoped = 0;
+  let shadowCastersTotal = 0;
+  let gateTargets: GateStudyTarget[] = [];
+  let g0RootInv: THREE.Matrix4 | null = null;
 
-  let removedOriginalTris = 0;
-  let keptOriginalTris = 0;
+  function collectGateTargetsOnce() {
+    if (gateTargets.length > 0) return;
+    const g0 = campus.rootById.get('G0');
+    if (!g0) return;
+    g0.updateMatrixWorld(true);
+    g0RootInv = g0.matrixWorld.clone().invert();
+    const out: GateStudyTarget[] = [];
+    g0.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const ownerName = obj.userData?.name || obj.parent?.userData?.name || obj.name;
+      let role: GateStudyTarget['role'] | null = null;
+      if (/left gatehouse|step in|stand out|secure careers|^g0\s+\/\s+vidya jyothi\s+type$|^g0\s+\/\s+institute of technology\s+type$/i.test(ownerName)) {
+        role = 'booth';
+      } else if (/open diamond lattice canopy/i.test(ownerName)) {
+        role = 'canopy';
+      } else if (/vidya jyothi institute of technology\s+type/i.test(ownerName)) {
+        role = 'nameSign';
+      } else if (/granite pier and rear columns/i.test(ownerName)) {
+        role = 'pierColumns';
+      }
+      if (!role) return;
+      const pos = obj.geometry.attributes.position as THREE.BufferAttribute;
+      out.push({
+        mesh: obj,
+        role,
+        basePositions: new Float32Array(pos.array as Float32Array),
+        ownerName,
+      });
+    });
+    gateTargets = out;
+  }
 
   function buildOnce() {
     if (built) return;
     built = true;
+    const t0 = performance.now();
+
+    grainTex = createTileableGrainTexture();
 
     // 1. Soft procedural Hyderabad sky dome
     sky = createSkyDome();
@@ -588,13 +1093,13 @@ export function createEntrancePilot(
     contact.group.visible = false;
     scene.add(contact.group);
 
-    // 3. Metric world-space PBR grain on selected G0, PATH avenue/threshold, and R8 roof/facade materials
+    // 3. Shared tileable-texture PBR grain on G0, PATH avenue/threshold, and R8 roof/facade
     const matCache = new Map<string, THREE.MeshStandardMaterial>();
-    const getOrClone = (mat: THREE.MeshStandardMaterial, kind: 'granite' | 'asphalt' | 'paver' | 'stucco' | 'metal' | 'roof') => {
+    const getOrClone = (mat: THREE.MeshStandardMaterial, kind: GrainKind) => {
       const key = `${mat.uuid}:${kind}`;
       let hit = matCache.get(key);
       if (!hit) {
-        hit = cloneWithMetricGrain(mat, kind);
+        hit = cloneWithMetricGrain(mat, kind, grainTex!);
         matCache.set(key, hit);
         createdMaterials.push(hit);
       }
@@ -604,23 +1109,17 @@ export function createEntrancePilot(
     const g0 = campus.rootById.get('G0');
     if (g0) {
       g0.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh) || obj.geometry.attributes.uv) return; // Never touch lettering meshes
+        if (!(obj instanceof THREE.Mesh) || obj.geometry.attributes.uv) return;
         const ownerName = obj.parent?.userData?.name || obj.userData?.name || obj.name;
-        const kind: 'granite' | 'metal' | 'stucco' | null = /pier|column/i.test(ownerName)
+        const kind: GrainKind | null = /pier|column/i.test(ownerName)
           ? 'granite'
           : /lattice|gates/i.test(ownerName)
             ? 'metal'
             : /gatehouse|boundary/i.test(ownerName)
               ? 'stucco'
               : null;
-        if (!kind) return;
-        if (obj.material instanceof THREE.MeshStandardMaterial) {
-          materialSwaps.push({
-            mesh: obj,
-            original: obj.material,
-            pilot: getOrClone(obj.material, kind),
-          });
-        }
+        if (!kind || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+        materialSwaps.push({ mesh: obj, original: obj.material, pilot: getOrClone(obj.material, kind) });
       });
     }
 
@@ -629,17 +1128,15 @@ export function createEntrancePilot(
       pathRoot.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || obj.geometry.attributes.uv) return;
         const ownerName = obj.parent?.userData?.name || obj.userData?.name || obj.name;
-        const kind: 'asphalt' | 'paver' | null = /east avenue/i.test(ownerName)
+        const kind: GrainKind | null = /east avenue/i.test(ownerName)
           ? 'asphalt'
           : /g0\s+\|\s+continuous/i.test(ownerName)
             ? 'paver'
-            : null;
+            : /a and b/i.test(ownerName)
+              ? 'stucco'
+              : null;
         if (!kind || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
-        materialSwaps.push({
-          mesh: obj,
-          original: obj.material,
-          pilot: getOrClone(obj.material, kind),
-        });
+        materialSwaps.push({ mesh: obj, original: obj.material, pilot: getOrClone(obj.material, kind) });
       });
     }
 
@@ -648,59 +1145,129 @@ export function createEntrancePilot(
       r8.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || obj.geometry.attributes.uv) return;
         const ownerName = obj.parent?.userData?.name || obj.userData?.name || obj.name;
-        if (!/corrugated sheet roof/i.test(ownerName)) return;
-        if (obj.material instanceof THREE.MeshStandardMaterial) {
-          materialSwaps.push({
-            mesh: obj,
-            original: obj.material,
-            pilot: getOrClone(obj.material, 'roof'),
-          });
-        }
+        const kind: GrainKind | null = /corrugated sheet roof/i.test(ownerName)
+          ? 'roof'
+          : /facade|structure/i.test(ownerName) && /pearl|shade|ivory/i.test((obj.material as THREE.Material)?.name || '')
+            ? 'stucco'
+            : null;
+        if (!kind || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+        materialSwaps.push({ mesh: obj, original: obj.material, pilot: getOrClone(obj.material, kind) });
       });
+      r8Band = buildR8OchreBand(campus);
     }
 
-    // 4. Surgical split of first 8 avenue broadleaf trees inside TREES / Avenue (hedges & distant trees kept)
+    // 4. Whole-component split of first 8 avenue broadleaf trees (hedges, shrubs & other 52 trees untouched)
     const treesRoot = campus.rootById.get('TREES');
     if (treesRoot) {
       treesRoot.updateMatrixWorld(true);
       const aveObj = treesRoot.children.find((c) => (c.userData?.name || c.name).includes('Avenue'));
       if (aveObj) {
         const treesInv = treesRoot.matrixWorld.clone().invert();
-        const origMeshes: THREE.Mesh[] = [];
-        aveObj.traverse((o) => {
-          if (o instanceof THREE.Mesh) origMeshes.push(o);
-        });
-        for (const orig of origMeshes) {
-          const { keptGeometry, removedTris, keptTris } = splitAvenueMeshTriangles(
-            orig,
-            treesInv,
-            PILOT_TREE_KEYS
-          );
-          removedOriginalTris += removedTris;
-          keptOriginalTris += keptTris;
-          if (keptGeometry && orig.parent) {
-            const filtered = new THREE.Mesh(keptGeometry, orig.material);
-            filtered.name = `${orig.name}_pilot_kept`;
-            filtered.position.copy(orig.position);
-            filtered.quaternion.copy(orig.quaternion);
-            filtered.scale.copy(orig.scale);
-            filtered.castShadow = orig.castShadow;
-            filtered.receiveShadow = orig.receiveShadow;
-            filtered.visible = false;
-            orig.parent.add(filtered);
-            treeSwaps.push({ orig, filtered });
-          }
+        const res = partitionAvenueMeshes(aveObj, treesInv, PILOT_TREE_KEYS);
+        partitionStats = res.stats;
+        for (const [orig, keepIndices] of res.perMeshKeepIndices.entries()) {
+          if (!keepIndices || !orig.parent) continue;
+          const keptGeo = orig.geometry.clone();
+          keptGeo.setIndex(keepIndices);
+          keptGeo.computeBoundingBox();
+          keptGeo.computeBoundingSphere();
+          const filtered = new THREE.Mesh(keptGeo, orig.material);
+          filtered.name = `${orig.name}_pilot_kept`;
+          filtered.position.copy(orig.position);
+          filtered.quaternion.copy(orig.quaternion);
+          filtered.scale.copy(orig.scale);
+          filtered.castShadow = orig.castShadow;
+          filtered.receiveShadow = orig.receiveShadow;
+          filtered.visible = false;
+          orig.parent.add(filtered);
+          treeSwaps.push({ orig, filtered });
         }
       }
       trees = buildPilotTreesGroup(sampleGround, treesRoot);
       trees.group.visible = false;
       scene.add(trees.group);
     }
+
+    // 5. Save original castShadow flags so pilot scopes shadow baking strictly to G0 -> A zone
+    const pilotAllowedShadow = new Set<string>(['G0']);
+    const meshBox = new THREE.Box3();
+    const pilotFrustumBox = new THREE.Box3(
+      new THREE.Vector3(10, -2, -52),
+      new THREE.Vector3(56, 22, 16)
+    );
+    scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (obj === sky?.mesh) return;
+      shadowCastersTotal++;
+      shadowSaved.push({ mesh: obj, castShadow: obj.castShadow });
+      let rootId: string | undefined;
+      let p: THREE.Object3D | null = obj;
+      while (p) {
+        if (typeof p.userData?.['Map ID'] === 'string') {
+          rootId = p.userData['Map ID'];
+          break;
+        }
+        if (p === trees?.group) {
+          rootId = 'PILOT_TREES';
+          break;
+        }
+        p = p.parent;
+      }
+      let keep = false;
+      if (rootId === 'PILOT_TREES' || (rootId && pilotAllowedShadow.has(rootId))) {
+        keep = true;
+      } else if (rootId === 'PATH' || rootId === 'TREES' || rootId === 'R8') {
+        meshBox.setFromObject(obj);
+        if (meshBox.intersectsBox(pilotFrustumBox)) keep = true;
+      }
+      if (keep && obj.castShadow) shadowCastersScoped++;
+    });
+
+    buildMs = Number((performance.now() - t0).toFixed(1));
+  }
+
+  function applyShadowScope(on: boolean) {
+    const pilotFrustumBox = new THREE.Box3(
+      new THREE.Vector3(10, -2, -52),
+      new THREE.Vector3(56, 22, 16)
+    );
+    const meshBox = new THREE.Box3();
+    for (const entry of shadowSaved) {
+      if (!on) {
+        entry.mesh.castShadow = entry.castShadow;
+        continue;
+      }
+      if (!entry.castShadow) {
+        entry.mesh.castShadow = false;
+        continue;
+      }
+      let rootId: string | undefined;
+      let p: THREE.Object3D | null = entry.mesh;
+      while (p) {
+        if (typeof p.userData?.['Map ID'] === 'string') {
+          rootId = p.userData['Map ID'];
+          break;
+        }
+        if (p === trees?.group) {
+          rootId = 'PILOT_TREES';
+          break;
+        }
+        p = p.parent;
+      }
+      if (rootId === 'G0' || rootId === 'PILOT_TREES') {
+        entry.mesh.castShadow = true;
+      } else if (rootId === 'PATH' || rootId === 'TREES' || rootId === 'R8') {
+        meshBox.setFromObject(entry.mesh);
+        entry.mesh.castShadow = meshBox.intersectsBox(pilotFrustumBox);
+      } else {
+        entry.mesh.castShadow = false;
+      }
+    }
   }
 
   function applyLighting(on: boolean) {
     if (on) {
-      // Match Main-gate.webp: west-southwest morning sun casting diamond lattice onto right pier & threshold
+      // Match P03/P04: west-southwest morning sun casting diamond lattice onto right pier & threshold
       const g0 = campus.rootById.get('G0');
       const [gx, gz] = g0 ? localToWorldXZ(g0, 0, 0) : [33.2, 0];
       lighting.sun.position.set(gx - 30, 32, gz + 20);
@@ -738,14 +1305,46 @@ export function createEntrancePilot(
     }
   }
 
+  function applyGateStudyInternal(): boolean {
+    const anyActive = gateStudy.boothForward || gateStudy.leftRise || gateStudy.leftDepth;
+    if (anyActive) collectGateTargetsOnce();
+    if (gateTargets.length === 0 || !g0RootInv) {
+      lastDeltas = { boothForwardM: 0, leftRiseM: 0, rightRiseM: 0, leftDepthM: 0 };
+      return true;
+    }
+    const desiredBoothD = gateStudy.boothForward ? GATE_STUDY_DELTAS.boothForwardM : 0;
+    if (onBoothStudyDelta && Math.abs(desiredBoothD - lastDeltas.boothForwardM) > 1e-4) {
+      const ok = onBoothStudyDelta(desiredBoothD);
+      if (ok === false) {
+        return false;
+      }
+    }
+    lastDeltas = applyGateStudyToTargets(gateTargets, gateStudy, g0RootInv);
+    if (lighting.sun.castShadow) {
+      renderer.shadowMap.needsUpdate = true;
+    }
+    return true;
+  }
+
   return {
     isEnabled: () => enabled,
-    setEnabled: (flag: boolean) => {
+    setEnabled: (flag: boolean): boolean => {
       if (flag && !built) buildOnce();
+      if (!flag && (gateStudy.boothForward || gateStudy.leftRise || gateStudy.leftDepth)) {
+        const prev = { ...gateStudy };
+        gateStudy = { boothForward: false, leftRise: false, leftDepth: false };
+        const cleared = applyGateStudyInternal();
+        if (!cleared) {
+          // Revert cleanly if safe pose recovery refuses clearing booth collider.
+          gateStudy = prev;
+          return false;
+        }
+      }
       enabled = flag;
       if (sky) sky.mesh.visible = flag;
       if (contact) contact.group.visible = flag;
       if (trees) trees.group.visible = flag;
+      if (r8Band) r8Band.visible = flag;
       for (const s of materialSwaps) {
         s.mesh.material = flag ? s.pilot : s.original;
       }
@@ -753,7 +1352,28 @@ export function createEntrancePilot(
         t.orig.visible = !flag;
         t.filtered.visible = flag;
       }
+      applyShadowScope(flag);
       applyLighting(flag);
+      return true;
+    },
+    getGateStudy: () => ({ ...gateStudy }),
+    setGateStudy: (patch: Partial<GateStudyState>) => {
+      // Strictly isolate all gate studies while Pilot is OFF (no target lookup, geometry edit, or collider delta).
+      if (!enabled) {
+        gateStudy = { boothForward: false, leftRise: false, leftDepth: false };
+        return { ...gateStudy };
+      }
+      const prev = { ...gateStudy };
+      gateStudy = {
+        boothForward: patch.boothForward ?? gateStudy.boothForward,
+        leftRise: patch.leftRise ?? gateStudy.leftRise,
+        leftDepth: patch.leftDepth ?? gateStudy.leftDepth,
+      };
+      const applied = applyGateStudyInternal();
+      if (!applied) {
+        gateStudy = prev;
+      }
+      return { ...gateStudy };
     },
     getStats: () => ({
       enabled,
@@ -762,13 +1382,33 @@ export function createEntrancePilot(
       texelCmAt2048: enabled ? Number(((44 / 2048) * 100).toFixed(2)) : Number(((480 / 2048) * 100).toFixed(2)),
       replacedAvenueTrees: PILOT_TREE_KEYS.length,
       contactDecals: contact?.count ?? 0,
-      removedOriginalTris,
-      keptOriginalTris,
+      removedOriginalTris: partitionStats.removedTris,
+      keptOriginalTris: partitionStats.keptTris,
+      totalComponents: partitionStats.totalComponents,
+      removedComponents: partitionStats.removedComponents,
+      partialComponents: partitionStats.partialComponents,
+      lowVegetationRemoved: partitionStats.lowVegetationRemoved,
       pilotAddedTriangles: trees?.addedTriangles ?? 0,
       pilotMaterialsCloned: createdMaterials.length,
+      shadowCastersScoped,
+      shadowCastersTotal,
+      buildMs,
       externalBytesTransferred: 0,
+      gateStudy: { ...gateStudy },
+      gateStudyDeltasM: { ...lastDeltas },
     }),
     dispose: () => {
+      if (gateTargets.length > 0 && g0RootInv) {
+        applyGateStudyToTargets(
+          gateTargets,
+          { boothForward: false, leftRise: false, leftDepth: false },
+          g0RootInv
+        );
+      }
+      gateStudy = { boothForward: false, leftRise: false, leftDepth: false };
+      lastDeltas = { boothForwardM: 0, leftRiseM: 0, rightRiseM: 0, leftDepthM: 0 };
+      onBoothStudyDelta?.(0);
+      applyShadowScope(false);
       if (sky) {
         scene.remove(sky.mesh);
         sky.mesh.geometry.dispose();
@@ -795,6 +1435,15 @@ export function createEntrancePilot(
         });
         trees.textures.forEach((tx) => tx.dispose());
       }
+      if (r8Band) {
+        r8Band.parent?.remove(r8Band);
+        r8Band.traverse((o) => {
+          if (o instanceof THREE.Mesh) {
+            o.geometry.dispose();
+            (o.material as THREE.Material).dispose();
+          }
+        });
+      }
       for (const s of materialSwaps) {
         s.mesh.material = s.original;
       }
@@ -803,6 +1452,7 @@ export function createEntrancePilot(
         t.filtered.parent?.remove(t.filtered);
         t.filtered.geometry.dispose();
       }
+      grainTex?.dispose();
       createdMaterials.forEach((m) => m.dispose());
     },
   };

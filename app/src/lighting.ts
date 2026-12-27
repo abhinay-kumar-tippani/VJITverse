@@ -51,6 +51,10 @@ export function createLightingRig(
 
   let currentPreset = initialPreset;
 
+  // Three includes the shadow filter in its program key even when shadows
+  // are off. Keep the key stable when returning to Performance.
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
   const setPreset = (r: THREE.WebGLRenderer, preset: QualityPreset) => {
     currentPreset = preset;
     if (preset === 'conservative') {
@@ -64,7 +68,6 @@ export function createLightingRig(
     } else {
       r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       r.shadowMap.enabled = true;
-      r.shadowMap.type = THREE.PCFSoftShadowMap;
       sun.castShadow = true;
     }
     r.shadowMap.needsUpdate = sun.castShadow;

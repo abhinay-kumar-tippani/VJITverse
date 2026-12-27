@@ -15,10 +15,14 @@ import {
   buildCollisionWorld,
   findNearestSafePosition,
   isPositionWalkable,
+  recoverSafePose,
 } from './collision';
 import { LightingRig, QualityPreset, createLightingRig } from './lighting';
 import { OverviewController, OverviewInsets, createOverviewController } from './overview';
-import { EntrancePilotController, PilotStats, createEntrancePilot } from './pilot';
+import { EntrancePilotController, GateStudyState, PilotStats, createEntrancePilot } from './pilot';
+import { BktPilotController, BktPilotStats, BktVariantState, createBktPilot } from './pilot-bkt';
+import { createPlazaPilot, plazaTread } from './pilot-plaza';
+import { WingsPilotController, WingsPilotStats, WingsVariantState, createWingsPilot } from './pilot-wings';
 import { getCampusWorldBounds, resolveSpawnPose } from './anchors';
 import { WalkController, createWalkController } from './walk';
 
@@ -77,7 +81,15 @@ export interface CampusSceneApp {
   setQualityPreset: (preset: QualityPreset) => void;
   setPilotEnabled: (enabled: boolean) => void;
   isPilotEnabled: () => boolean;
+  setGateStudy: (patch: Partial<GateStudyState>) => GateStudyState;
+  getGateStudy: () => GateStudyState;
   getPilotStats: () => PilotStats;
+  setBktVariants: (patch: Partial<BktVariantState>) => BktVariantState;
+  getBktVariants: () => BktVariantState;
+  getBktStats: () => BktPilotStats;
+  setWingsVariants: (patch: Partial<WingsVariantState>) => WingsVariantState;
+  getWingsVariants: () => WingsVariantState;
+  getWingsStats: () => WingsPilotStats;
   applyOverridesAndRebuild: (raw: unknown) => OverrideRebuildResult;
   resetToG0: () => PoseActionResult;
   visitPoint: (x: number, z: number, yaw: number, pitch?: number) => PoseActionResult;
@@ -107,6 +119,167 @@ export function getCampusAssetUrls() {
     glb: `${normalized}campus/VJITverse-Miniature.glb`,
     register: `${normalized}campus/r05.json`,
     overrides: `${normalized}campus/overrides.json`,
+  };
+}
+
+/**
+ * Atomically synchronize Entrance Pilot, Stage 08a BKT Pilot, and Stage 08b Wings Pilot enable state.
+ * If the entrance pilot refuses deactivation (e.g., booth safe-pose recovery failed),
+ * BKT, Wings and Plaza pilots stay enabled with all variants and gate studies intact.
+ */
+export function applyAtomicPilotToggle(
+  requestedEnabled: boolean,
+  pilot: Pick<EntrancePilotController, 'isEnabled' | 'setEnabled'>,
+  bktPilot: Pick<BktPilotController, 'isEnabled' | 'setEnabled'>,
+  wingsPilot?: Pick<WingsPilotController, 'isEnabled' | 'setEnabled'>,
+  plazaPilot?: Pick<ReturnType<typeof createPlazaPilot>, 'setEnabled'>
+): boolean {
+  const prevEnabled = pilot.isEnabled();
+  const ok = pilot.setEnabled(requestedEnabled);
+  const actualEnabled = pilot.isEnabled();
+  bktPilot.setEnabled(actualEnabled);
+  wingsPilot?.setEnabled(actualEnabled);
+  plazaPilot?.setEnabled(actualEnabled);
+  if (!ok || actualEnabled !== requestedEnabled) {
+    return false;
+  }
+  return prevEnabled !== actualEnabled || actualEnabled === requestedEnabled;
+}
+
+export const PILOT_GROUND_MAX_Y = 0.72;
+
+/**
+ * Collect pilot-scoped walkable basketball court surfaces (Ash apron, Pitch playing floor, Coral keys),
+ * R7 east entrance step surfaces, Central Portico steps/podium (P Slate/Metal), and S/N entrance steps
+ * (Gold bay Slate/Metal) — explicitly excluding hoops, backboards, canopies, planters, roofs, and walls.
+ */
+export function collectPilotGroundMeshes(
+  rootById: Map<string, THREE.Object3D>
+): THREE.Object3D[] {
+  const pilotGroundMeshes: THREE.Object3D[] = [];
+  for (const id of ['R5', 'R6']) {
+    rootById.get(id)?.traverse(obj => {
+      if (obj instanceof THREE.Mesh && plazaTread(obj)) pilotGroundMeshes.push(obj);
+    });
+  }
+  const tRoot = rootById.get('T');
+  if (tRoot) {
+    tRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+      const mn = obj.material.name || '';
+      if (mn.includes('Ash') || mn.includes('Pitch') || mn.includes('Coral')) {
+        pilotGroundMeshes.push(obj);
+      }
+    });
+  }
+  const r7Root = rootById.get('R7');
+  if (r7Root) {
+    const r7Box = new THREE.Box3();
+    r7Root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+      const mn = obj.material.name || '';
+      if (mn.includes('Slate') || mn.includes('Metal')) {
+        r7Box.setFromObject(obj);
+        if (r7Box.max.x > 16.9 && r7Box.min.y < 0.6) {
+          // Tall canopy columns share Metal; pilotMaxY caps pilot hits so only step treads count.
+          pilotGroundMeshes.push(obj);
+        }
+      }
+    });
+  }
+  const pRoot = rootById.get('P');
+  if (pRoot) {
+    pRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+      const mn = obj.material.name || '';
+      if (
+        (obj.name.startsWith('P____Structure_2') && mn.includes('Slate')) ||
+        (obj.name.startsWith('P____Structure_7') && mn.includes('Metal'))
+      ) {
+        pilotGroundMeshes.push(obj);
+      }
+    });
+  }
+  for (const id of ['S', 'N'] as const) {
+    const wRoot = rootById.get(id);
+    if (!wRoot) continue;
+    wRoot.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
+      const mn = obj.material.name || '';
+      if (
+        obj.name.includes('Gold_bay_and_pair_of_roundels') &&
+        ((obj.name.endsWith('_16') && mn.includes('Slate')) ||
+          (obj.name.endsWith('_17') && mn.includes('Metal')))
+      ) {
+        pilotGroundMeshes.push(obj);
+      }
+    });
+  }
+  return pilotGroundMeshes;
+}
+
+/**
+ * Production ground sampler preserving exact HEAD BASE/PATH semantics in all modes:
+ * - Always queries BASE/PATH first with no upper height cap (retaining obstacles such as PATH pole at X=20.45, Z=-40).
+ * - When Pilot is OFF, returns that baseline result unchanged.
+ * - When Pilot is ON, preserves baseline hits above `pilotMaxY` and baseline void hits (`null`),
+ *   otherwise takes the highest valid upward-facing walkable surface from baseline or pilot meshes <= `pilotMaxY`.
+ */
+export function createGroundSampler(
+  baselineMeshes: THREE.Object3D[],
+  pilotExtraMeshes: THREE.Object3D[],
+  isPilotEnabled: () => boolean,
+  getDynamicPilotMeshes?: () => THREE.Object3D[],
+  pilotMaxY = PILOT_GROUND_MAX_Y
+): GroundSampler {
+  const raycaster = new THREE.Raycaster();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3(0, -1, 0);
+  const worldNormal = new THREE.Vector3();
+  const normalMatrix = new THREE.Matrix3();
+  return (wx: number, wz: number): number | null => {
+    let baseY: number | null = null;
+    if (baselineMeshes.length > 0) {
+      rayOrigin.set(wx, 12, wz);
+      raycaster.set(rayOrigin, rayDir);
+      const baseHits = raycaster.intersectObjects(baselineMeshes, true);
+      if (baseHits.length > 0) {
+        const hy = baseHits[0].point.y;
+        if (Number.isFinite(hy) && hy >= MIN_WALK_GROUND_Y) {
+          baseY = hy;
+        } else {
+          // Preserve baseline void/bevel drop rejection in all modes.
+          return null;
+        }
+      }
+    }
+    if (!isPilotEnabled()) {
+      return baseY;
+    }
+    // Never let pilot walkable meshes mask or discard an elevated baseline obstacle.
+    if (baseY !== null && baseY > pilotMaxY) {
+      return baseY;
+    }
+    const extra: THREE.Object3D[] = [...pilotExtraMeshes];
+    if (getDynamicPilotMeshes) {
+      extra.push(...getDynamicPilotMeshes());
+    }
+    if (extra.length === 0) return baseY;
+    rayOrigin.set(wx, 12, wz);
+    raycaster.set(rayOrigin, rayDir);
+    const pilotHits = raycaster.intersectObjects(extra, true);
+    let bestY = baseY;
+    for (const hit of pilotHits) {
+      const hy = hit.point.y;
+      if (!Number.isFinite(hy) || hy < MIN_WALK_GROUND_Y || hy > pilotMaxY) continue;
+      if (hit.face) {
+        normalMatrix.getNormalMatrix(hit.object.matrixWorld);
+        worldNormal.copy(hit.face.normal).applyMatrix3(normalMatrix).normalize();
+        if (worldNormal.y <= 0.5) continue;
+      }
+      if (bestY === null || hy > bestY) bestY = hy;
+    }
+    return bestY;
   };
 }
 
@@ -197,41 +370,84 @@ export async function createCampusSceneApp(
   };
   applyCampusOverrides(campus, overrides);
 
-  // Collect terrain/walking surface meshes (BASE + PATH) for grounding raycasts
+  // Collect terrain/walking surface meshes (BASE + PATH) for baseline grounding raycasts.
   const groundMeshes: THREE.Object3D[] = [];
   for (const id of ['BASE', 'PATH']) {
     const g = rootById.get(id);
     if (g) groundMeshes.push(g);
   }
-  const raycaster = new THREE.Raycaster();
-  const rayOrigin = new THREE.Vector3();
-  const rayDir = new THREE.Vector3(0, -1, 0);
-
-  const sampleGround: GroundSampler = (wx: number, wz: number): number | null => {
-    if (groundMeshes.length === 0) return null;
-    rayOrigin.set(wx, 12, wz);
-    raycaster.set(rayOrigin, rayDir);
-    const hits = raycaster.intersectObjects(groundMeshes, true);
-    if (
-      hits.length > 0 &&
-      Number.isFinite(hits[0].point.y) &&
-      hits[0].point.y >= MIN_WALK_GROUND_Y
-    ) {
-      return hits[0].point.y;
-    }
-    return null;
-  };
+  const pilotGroundMeshes = collectPilotGroundMeshes(rootById);
+  let pilotRef: EntrancePilotController | null = null;
+  let bktPilotRef: BktPilotController | null = null;
+  let wingsPilotRef: WingsPilotController | null = null;
+  const sampleGround = createGroundSampler(
+    groundMeshes,
+    pilotGroundMeshes,
+    () => Boolean(pilotRef?.isEnabled()),
+    () => [
+      ...(bktPilotRef ? bktPilotRef.getWalkableSurfaces() : []),
+      ...(wingsPilotRef ? wingsPilotRef.getWalkableSurfaces() : []),
+    ]
+  );
 
   let collisionWorld = buildCollisionWorld(campus);
+  let activeBoothForwardM = 0;
+  let debugOverlay: THREE.Group | null = null;
+  let debugVisible = false;
+  let walkRef: WalkController | null = null;
+  function rebuildCollisionAndDebug() {
+    collisionWorld = buildCollisionWorld(campus, {
+      g0BoothForwardM: activeBoothForwardM,
+      includeBktPilotColliders: Boolean(pilotRef?.isEnabled()),
+      includeWingsPilotColliders: Boolean(pilotRef?.isEnabled()),
+      includePlazaPilotColliders: Boolean(pilotRef?.isEnabled()),
+    });
+    walkRef?.setCollisionWorld(collisionWorld);
+    rebuildDebugOverlay();
+  }
   const pilot: EntrancePilotController = createEntrancePilot(
     scene,
     renderer,
     lighting,
     campus,
-    sampleGround
+    sampleGround,
+    (boothForwardM) => {
+      if (Math.abs(boothForwardM - activeBoothForwardM) < 1e-4) return true;
+      const prevBoothM = activeBoothForwardM;
+      activeBoothForwardM = boothForwardM;
+      rebuildCollisionAndDebug();
+
+      if (walkRef) {
+        const cur = walkRef.getPose();
+        const fallbackSpawn = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+        const rec = recoverSafePose(
+          collisionWorld,
+          cur.x,
+          cur.z,
+          cur.yaw,
+          cur.pitch,
+          sampleGround,
+          fallbackSpawn
+        );
+        if (rec.status === 'failed') {
+          // Revert collision world back to previous state if recovery fails.
+          activeBoothForwardM = prevBoothM;
+          rebuildCollisionAndDebug();
+          return false;
+        }
+        if (rec.status === 'nearest' || rec.status === 'spawn') {
+          walkRef.setPose(rec.x, rec.z, rec.yaw, rec.pitch);
+        }
+      }
+      return true;
+    }
   );
-  let debugOverlay: THREE.Group | null = null;
-  let debugVisible = false;
+  const bktPilot: BktPilotController = createBktPilot(scene, campus);
+  const plazaPilot = createPlazaPilot(campus);
+  const wingsPilot: WingsPilotController = createWingsPilot(scene, campus);
+  pilotRef = pilot;
+  bktPilotRef = bktPilot;
+  wingsPilotRef = wingsPilot;
 
   const walkCamera = new THREE.PerspectiveCamera(
     58,
@@ -246,6 +462,7 @@ export async function createCampusSceneApp(
   let needsOverviewRender = true;
   let disposed = false;
   let contextLost = false;
+  const preparedModes = new Set<string>();
   let overviewInsets: OverviewInsets = { top: 68, bottom: 58, left: 12, right: 12 };
 
   let walkFramesRendered = 0;
@@ -266,6 +483,7 @@ export async function createCampusSceneApp(
       needsWalkRender = true;
     }
   );
+  walkRef = walk;
 
   const spawn = resolveSpawnPose(campus, { collisionWorld, sampleGround });
   if (spawn.valid) {
@@ -299,6 +517,7 @@ export async function createCampusSceneApp(
   const onContextLost = (e: Event) => {
     e.preventDefault();
     contextLost = true;
+    preparedModes.clear();
     callbacks.onContextLost?.();
   };
   const onContextRestored = () => {
@@ -312,6 +531,16 @@ export async function createCampusSceneApp(
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
   resize();
+
+  // Submit shader links together before drawing the first mesh. This lets
+  // drivers compile in parallel instead of blocking once per new program.
+  function prepareMode() {
+    if (disposed || contextLost) return;
+    const key = `${pilot.isEnabled()}:${lighting.sun.castShadow}`;
+    if (preparedModes.has(key)) return;
+    renderer.compile(scene, mode === 'walk' ? walkCamera : overview.camera);
+    preparedModes.add(key);
+  }
 
   function renderNow() {
     if (disposed || contextLost) return;
@@ -474,29 +703,83 @@ export async function createCampusSceneApp(
       renderNow();
     },
     setQualityPreset: (preset: QualityPreset) => {
+      const prevRatio = renderer.getPixelRatio();
       lighting.setPreset(renderer, preset);
-      resize();
+      if (Math.abs(renderer.getPixelRatio() - prevRatio) > 0.001) {
+        resize();
+      }
       if (pilot.isEnabled()) {
         renderer.shadowMap.autoUpdate = false;
         renderer.shadowMap.needsUpdate = lighting.sun.castShadow;
       }
+      if (lighting.sun.castShadow) prepareMode();
       needsWalkRender = true;
       needsOverviewRender = true;
       renderNow();
     },
     setPilotEnabled: (enabled: boolean) => {
-      pilot.setEnabled(enabled);
+      const ok = applyAtomicPilotToggle(enabled, pilot, bktPilot, wingsPilot, plazaPilot);
+      if (ok) {
+        if (enabled) prepareMode();
+        rebuildCollisionAndDebug();
+        const cur = walk.getPose();
+        const fallbackSpawn = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+        const rec = recoverSafePose(
+          collisionWorld,
+          cur.x,
+          cur.z,
+          cur.yaw,
+          cur.pitch,
+          sampleGround,
+          fallbackSpawn
+        );
+        if (rec.status === 'nearest' || rec.status === 'spawn') {
+          walk.setPose(rec.x, rec.z, rec.yaw, rec.pitch);
+        } else if (rec.status === 'unchanged') {
+          // Re-seat camera eye Y immediately when court/step walkable surfaces activate or deactivate.
+          walk.setPose(cur.x, cur.z, cur.yaw, cur.pitch);
+        }
+      }
       needsWalkRender = true;
       needsOverviewRender = true;
       renderNow();
     },
     isPilotEnabled: () => pilot.isEnabled(),
+    setGateStudy: (patch: Partial<GateStudyState>) => {
+      const next = pilot.setGateStudy(patch);
+      needsWalkRender = true;
+      needsOverviewRender = true;
+      renderNow();
+      return next;
+    },
+    getGateStudy: () => pilot.getGateStudy(),
     getPilotStats: () => pilot.getStats(),
+    setBktVariants: (patch: Partial<BktVariantState>) => {
+      const next = bktPilot.setVariants(patch);
+      // Re-seat camera eye Y smoothly when toggling courtPaintVariant while standing on T.
+      const cur = walk.getPose();
+      if (isPositionWalkable(collisionWorld, cur.x, cur.z, sampleGround)) {
+        walk.setPose(cur.x, cur.z, cur.yaw, cur.pitch);
+      }
+      needsWalkRender = true;
+      needsOverviewRender = true;
+      renderNow();
+      return next;
+    },
+    getBktVariants: () => bktPilot.getVariants(),
+    getBktStats: () => bktPilot.getStats(),
+    setWingsVariants: (patch: Partial<WingsVariantState>) => {
+      const next = wingsPilot.setVariants(patch);
+      needsWalkRender = true;
+      needsOverviewRender = true;
+      renderNow();
+      return next;
+    },
+    getWingsVariants: () => wingsPilot.getVariants(),
+    getWingsStats: () => wingsPilot.getStats(),
     applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
       applyCampusOverrides(campus, raw);
-      collisionWorld = buildCollisionWorld(campus);
-      walk.setCollisionWorld(collisionWorld);
-      rebuildDebugOverlay();
+      rebuildCollisionAndDebug();
 
       let recoveredFromUnsafePose = false;
       let recoveryMessage: string | undefined;
@@ -521,6 +804,7 @@ export async function createCampusSceneApp(
         }
       }
 
+      if (!recoveredFromUnsafePose) walk.setPose(cur.x, cur.z, cur.yaw, cur.pitch);
       const { width, height } = viewportSize();
       overview.fitBounds(getCampusWorldBounds(campus), width, height, overviewInsets);
       needsWalkRender = true;
@@ -558,7 +842,8 @@ export async function createCampusSceneApp(
       yaw: number,
       pitch = 0.08
     ): PoseActionResult => {
-      if (!isPositionWalkable(collisionWorld, x, z, sampleGround)) {
+      if (!isPositionWalkable(collisionWorld, x, z, sampleGround) ||
+          (pilot.isEnabled() && (sampleGround(x, z) ?? Infinity) > PILOT_GROUND_MAX_Y)) {
         return {
           ok: false,
           reason:
@@ -600,6 +885,9 @@ export async function createCampusSceneApp(
       window.removeEventListener('resize', onResize);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      plazaPilot.dispose();
+      wingsPilot.dispose();
+      bktPilot.dispose();
       pilot.dispose();
       walk.dispose();
       renderer.dispose();

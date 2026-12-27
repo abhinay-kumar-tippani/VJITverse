@@ -3,7 +3,9 @@ import './ui-kit.css';
 import { resolveAnchors } from './anchors';
 import { checkJoinWarnings } from './campus';
 import { CampusSceneApp, PerfStats, createCampusSceneApp } from './scene';
-import { PilotStats } from './pilot';
+import { GateStudyState, PilotStats } from './pilot';
+import { BktPilotStats, BktVariantState } from './pilot-bkt';
+import { WingsPilotStats, WingsVariantState } from './pilot-wings';
 import { createUI } from './ui';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -40,13 +42,22 @@ declare global {
       getAnchor: (id: string) => ReturnType<typeof resolveAnchors>[number] | undefined;
       getColliderLabels: (groupId: string) => string[];
       visitAnchor: (id: string, gate?: 'boys' | 'girls') => { ok: boolean; reason?: string };
+      visitPoint: (x: number, z: number, yaw: number, pitch?: number) => { ok: boolean; reason?: string };
       resetToG0: () => { ok: boolean; reason?: string };
       setMode: (mode: 'walk' | 'overview') => void;
       zoomMap: (factor: number) => void;
       focusMapPlace: (id: string, zoom?: number) => boolean;
       fitMap: () => void;
       setPilotEnabled: (enabled: boolean) => void;
+      setGateStudy: (patch: Partial<GateStudyState>) => GateStudyState | null;
+      getGateStudy: () => GateStudyState | null;
       getPilotStats: () => PilotStats | null;
+      setBktVariants: (patch: Partial<BktVariantState>) => BktVariantState | null;
+      getBktVariants: () => BktVariantState | null;
+      getBktStats: () => BktPilotStats | null;
+      setWingsVariants: (patch: Partial<WingsVariantState>) => WingsVariantState | null;
+      getWingsVariants: () => WingsVariantState | null;
+      getWingsStats: () => WingsPilotStats | null;
     };
   }
 }
@@ -135,6 +146,10 @@ async function boot() {
             )
           : [],
       visitAnchor: (id: string, gate?: 'boys' | 'girls') => ui.visitAnchor(id, gate),
+      visitPoint: (x: number, z: number, yaw: number, pitch = 0.08) =>
+        activeApp
+          ? activeApp.visitPoint(x, z, yaw, pitch)
+          : { ok: false, reason: 'App not loaded yet.' },
       resetToG0: () => ui.resetToG0(),
       setMode: (mode) => ui.setMode(mode),
       zoomMap: (factor) => {
@@ -147,7 +162,30 @@ async function boot() {
         ui.updateOverviewProjection();
       },
       setPilotEnabled: (enabled) => ui.setPilotEnabled(enabled),
+      setGateStudy: (patch) => {
+        if (!activeApp) return null;
+        const next = activeApp.setGateStudy(patch);
+        ui.syncGateStudyUi();
+        return next;
+      },
+      getGateStudy: () => (activeApp ? activeApp.getGateStudy() : null),
       getPilotStats: () => (activeApp ? activeApp.getPilotStats() : null),
+      setBktVariants: (patch) => {
+        if (!activeApp) return null;
+        const next = activeApp.setBktVariants(patch);
+        ui.syncGateStudyUi();
+        return next;
+      },
+      getBktVariants: () => (activeApp ? activeApp.getBktVariants() : null),
+      getBktStats: () => (activeApp ? activeApp.getBktStats() : null),
+      setWingsVariants: (patch) => {
+        if (!activeApp) return null;
+        const next = activeApp.setWingsVariants(patch);
+        ui.syncGateStudyUi();
+        return next;
+      },
+      getWingsVariants: () => (activeApp ? activeApp.getWingsVariants() : null),
+      getWingsStats: () => (activeApp ? activeApp.getWingsStats() : null),
     };
   } catch (err) {
     const rawMsg =

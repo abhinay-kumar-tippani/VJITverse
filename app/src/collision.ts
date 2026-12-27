@@ -1,5 +1,45 @@
 import * as THREE from 'three';
 import { CampusState, localToWorldXZ } from './campus';
+import {
+  R7_WORKSHOP_BAY_HALF_W,
+  R7_WORKSHOP_FRONT_Z,
+  R7_WORKSHOP_LINING_THICKNESS,
+  R7_WORKSHOP_LOCAL_CENTER_X,
+  R7_WORKSHOP_PIER_THICKNESS,
+  R7_WORKSHOP_STAIR_FRONT_Z,
+} from './pilot-bkt';
+import {
+  C_ADMIN_COLS_LOCAL_Z,
+  C_ADMIN_COL_HALF,
+  C_ADMIN_COL_LOCAL_X,
+  C_ADMIN_DOOR_HALF_Z,
+  C_ADMIN_DOOR_LOCAL_X_MAX,
+  C_CORNER_TOWER_LOCAL_X_MAX,
+  C_EAST_WALL_LOCAL_X,
+  C_ENTRANCE_LOCAL_Z,
+  C_GLASS_BAY_LOCAL_X_MAX,
+  N_EAST_WALL_LOCAL_X,
+  N_ENTRANCE_LOCAL_Z,
+  P_INNER_COLS_LOCAL_Z,
+  P_INNER_COL_HALF,
+  P_INNER_COL_LOCAL_X,
+  P_PLANTER_LOCAL_X_RANGE,
+  P_PLANTER_LOCAL_Z_RANGES,
+  S_EAST_WALL_LOCAL_X,
+  S_ENTRANCE_LOCAL_Z,
+  WING_CHEEK_FIN_DEPTH_M,
+  WING_CHEEK_FIN_INNER_DZ,
+  WING_CHEEK_FIN_OUTER_DZ,
+  WING_DOOR_DEPTH_M,
+  WING_DOOR_HALF_Z,
+  WING_FIN_DEPTH_M,
+  WING_FIN_INNER_DZ,
+  WING_FIN_OUTER_DZ,
+  WING_PLANTER_DEPTH_M,
+  WING_PLANTER_INNER_DZ,
+  WING_PLANTER_OUTER_DZ,
+} from './pilot-wings';
+import { ePiers } from './pilot-plaza';
 import { R05_TRUNK_FOOTPRINTS } from './trunks';
 
 export type PointXZ = [number, number];
@@ -143,10 +183,37 @@ function distToSegmentSq(
  * Bridges (L1, L2), open courtyards (A/R8, D/R5, hostel courts), and gate openings
  * (G0 central avenue, HG boys & girls gates) remain walkable.
  */
+export interface CollisionWorldOptions {
+  playerRadius?: number;
+  /** Temporary local 07-BOOTH study delta (metres forward along G0 local +Z). Always 0 in default/pilot modes. */
+  g0BoothForwardM?: number;
+  /** Stage 08a pilot-scoped colliders for T hoop posts, R7 east canopy columns, and north workshop bay (off in baseline mode). */
+  includeBktPilotColliders?: boolean;
+  /** Stage 08b pilot-scoped colliders for S/N planters, P inner columns & planters, and C vestibule columns (off in baseline mode). */
+  includeWingsPilotColliders?: boolean;
+  includePlazaPilotColliders?: boolean;
+}
+
 export function buildCollisionWorld(
   state: CampusState,
-  playerRadius = 0.45
+  playerRadiusOrOpts: number | CollisionWorldOptions = 0.45
 ): CollisionWorld {
+  const playerRadius =
+    typeof playerRadiusOrOpts === 'number'
+      ? playerRadiusOrOpts
+      : (playerRadiusOrOpts.playerRadius ?? 0.45);
+  const g0BoothForwardM =
+    typeof playerRadiusOrOpts === 'number'
+      ? 0
+      : (playerRadiusOrOpts.g0BoothForwardM ?? 0);
+  const includeBktPilotColliders =
+    typeof playerRadiusOrOpts === 'number'
+      ? false
+      : Boolean(playerRadiusOrOpts.includeBktPilotColliders);
+  const includeWingsPilotColliders =
+    typeof playerRadiusOrOpts === 'number'
+      ? false
+      : Boolean(playerRadiusOrOpts.includeWingsPilotColliders);
   const colliders: Collider[] = [];
 
   // 1. Display slab perimeter bounds (conservative inward margin of 1.5 m)
@@ -210,8 +277,8 @@ export function buildCollisionWorld(
       makeBoxCollider(
         'G0',
         `${g0Label} left gatehouse`,
-        localToWorldXZ(g0, -10.8, -6.2),
-        localToWorldXZ(g0, -5.2, 1.6)
+        localToWorldXZ(g0, -10.8, -6.2 + g0BoothForwardM),
+        localToWorldXZ(g0, -5.2, 1.6 + g0BoothForwardM)
       ),
       makeBoxCollider(
         'G0',
@@ -319,6 +386,244 @@ export function buildCollisionWorld(
         localToWorldXZ(p, 3.6, -5.4)
       )
     );
+  }
+
+  // 6b. Stage 08a pilot-scoped colliders: Basketball hoop post bases (T) & B Block east canopy columns (R7).
+  // Kept transform-aware in each group's local space so overrides move geometry and colliders together.
+  if (includeBktPilotColliders) {
+    const t = state.rootById.get('T');
+    if (t) {
+      const tLabel = labelFor('T', 'Basketball');
+      t.updateMatrixWorld(true);
+      colliders.push(
+        makeBoxCollider(
+          'T',
+          `${tLabel} hoop post (south)`,
+          localToWorldXZ(t, -0.59, 14.26),
+          localToWorldXZ(t, 0.59, 15.26)
+        ),
+        makeBoxCollider(
+          'T',
+          `${tLabel} hoop post (north)`,
+          localToWorldXZ(t, -0.59, -15.26),
+          localToWorldXZ(t, 0.59, -14.26)
+        )
+      );
+    }
+    const r7 = state.rootById.get('R7');
+    if (r7) {
+      const r7Label = labelFor('R7', 'B Block');
+      r7.updateMatrixWorld(true);
+      const wsCx = R7_WORKSHOP_LOCAL_CENTER_X;
+      const wsXL = wsCx - R7_WORKSHOP_BAY_HALF_W; // west inner edge (viewer's right from K-T lane)
+      const wsXR = wsCx + R7_WORKSHOP_BAY_HALF_W; // east inner edge (viewer's left from K-T lane)
+      const wsRearZ = -5.5; // meets R7 baseline north wall collider
+      colliders.push(
+        makeBoxCollider(
+          'R7',
+          `${r7Label} east canopy column (south)`,
+          localToWorldXZ(r7, 21.845, 2.475),
+          localToWorldXZ(r7, 22.275, 2.865)
+        ),
+        makeBoxCollider(
+          'R7',
+          `${r7Label} east canopy column (north)`,
+          localToWorldXZ(r7, 21.845, -2.865),
+          localToWorldXZ(r7, 22.275, -2.475)
+        ),
+        // Workshop west pier + inner lining (world X [-2.95, -2.61], Z [-103.52, -102.00])
+        makeBoxCollider(
+          'R7',
+          `${r7Label} workshop west pier`,
+          localToWorldXZ(r7, wsXL - R7_WORKSHOP_PIER_THICKNESS, R7_WORKSHOP_FRONT_Z),
+          localToWorldXZ(r7, wsXL + R7_WORKSHOP_LINING_THICKNESS, wsRearZ)
+        ),
+        // Workshop east pier + inner lining (world X [2.11, 2.45], Z [-103.52, -102.00])
+        makeBoxCollider(
+          'R7',
+          `${r7Label} workshop east pier`,
+          localToWorldXZ(r7, wsXR - R7_WORKSHOP_LINING_THICKNESS, R7_WORKSHOP_FRONT_Z),
+          localToWorldXZ(r7, wsXR + R7_WORKSHOP_PIER_THICKNESS, wsRearZ)
+        ),
+        // Workshop closed rear vestibule boundary (covers interior stairs & rear wall; world Z [-103.00, -102.00])
+        makeBoxCollider(
+          'R7',
+          `${r7Label} workshop rear boundary`,
+          localToWorldXZ(r7, wsXL, R7_WORKSHOP_STAIR_FRONT_Z),
+          localToWorldXZ(r7, wsXR, wsRearZ)
+        )
+      );
+    }
+  }
+
+  // 6c. Stage 08b / 08b.1 pilot-scoped colliders: S/N planters, door frames, projecting cheek & blue outer fins,
+  // P inner columns & planters, and C admin door, glazed side bays, corner blue towers & vestibule columns.
+  // Anchored strictly in each group's immutable R05 local space so overrides move geometry and colliders together.
+  if (typeof playerRadiusOrOpts !== 'number' && playerRadiusOrOpts.includePlazaPilotColliders) {
+    const add = (id: string, name: string, x1: number, z1: number, x2: number, z2: number) => {
+      const root = state.rootById.get(id);
+      if (!root) return;
+      root.updateMatrixWorld(true);
+      colliders.push(makeBoxCollider(id, name, localToWorldXZ(root, x1, z1), localToWorldXZ(root, x2, z2)));
+    };
+    const e = state.rootById.get('R4');
+    if (e) for (const {min,max} of ePiers(e)) add('R4','E gallery fin',min.x,min.z,max.x,max.z);
+    add('R5','D entrance',-4.21,-21.92,1.44,-21.5);
+    add('R6','Sports hall entrance',-2.14,-11.92,2.14,-11.5);
+    add('R6','Readers storefront',-8.86,11.5,8.86,11.98);
+    for (const x of [-8.5,8.5]) add('R6','Readers post',x-.23,11.5,x+.23,13.12);
+  }
+
+  if (includeWingsPilotColliders) {
+    for (const [id, fallback, localWallX, entryLocalZ] of [
+      ['S', 'S Block', S_EAST_WALL_LOCAL_X, S_ENTRANCE_LOCAL_Z],
+      ['N', 'N Block', N_EAST_WALL_LOCAL_X, N_ENTRANCE_LOCAL_Z],
+    ] as const) {
+      const root = state.rootById.get(id);
+      if (!root) continue;
+      root.updateMatrixWorld(true);
+      const lbl = labelFor(id, fallback);
+      colliders.push(
+        makeBoxCollider(
+          id,
+          `${lbl} planter (south)`,
+          localToWorldXZ(root, localWallX, entryLocalZ + WING_PLANTER_INNER_DZ),
+          localToWorldXZ(root, localWallX + WING_PLANTER_DEPTH_M, entryLocalZ + WING_PLANTER_OUTER_DZ)
+        ),
+        makeBoxCollider(
+          id,
+          `${lbl} planter (north)`,
+          localToWorldXZ(root, localWallX, entryLocalZ - WING_PLANTER_OUTER_DZ),
+          localToWorldXZ(root, localWallX + WING_PLANTER_DEPTH_M, entryLocalZ - WING_PLANTER_INNER_DZ)
+        ),
+        // Clear the low gold panel as well as the steel frame when standing on the treads.
+        makeBoxCollider(
+          id,
+          `${lbl} entrance door frame`,
+          localToWorldXZ(root, localWallX, entryLocalZ - WING_DOOR_HALF_Z),
+          localToWorldXZ(root, localWallX + WING_DOOR_DEPTH_M, entryLocalZ + WING_DOOR_HALF_Z)
+        ),
+        // Gold entrance cheek fins (dz = +-1.75; thin projections flanking the steps)
+        makeBoxCollider(
+          id,
+          `${lbl} entrance fin (south)`,
+          localToWorldXZ(root, localWallX, entryLocalZ + WING_CHEEK_FIN_INNER_DZ),
+          localToWorldXZ(root, localWallX + WING_CHEEK_FIN_DEPTH_M, entryLocalZ + WING_CHEEK_FIN_OUTER_DZ)
+        ),
+        makeBoxCollider(
+          id,
+          `${lbl} entrance fin (north)`,
+          localToWorldXZ(root, localWallX, entryLocalZ - WING_CHEEK_FIN_OUTER_DZ),
+          localToWorldXZ(root, localWallX + WING_CHEEK_FIN_DEPTH_M, entryLocalZ - WING_CHEEK_FIN_INNER_DZ)
+        ),
+        // Include the lip projecting 5 cm beyond the blue fins.
+        makeBoxCollider(
+          id,
+          `${lbl} outer blue fin (south)`,
+          localToWorldXZ(root, localWallX, entryLocalZ + WING_FIN_INNER_DZ),
+          localToWorldXZ(root, localWallX + WING_FIN_DEPTH_M, entryLocalZ + WING_FIN_OUTER_DZ)
+        ),
+        makeBoxCollider(
+          id,
+          `${lbl} outer blue fin (north)`,
+          localToWorldXZ(root, localWallX, entryLocalZ - WING_FIN_OUTER_DZ),
+          localToWorldXZ(root, localWallX + WING_FIN_DEPTH_M, entryLocalZ - WING_FIN_INNER_DZ)
+        )
+      );
+    }
+
+    // Oblique return at the south end of N, derived from the shipped ground-storey fins.
+    const north = state.rootById.get('N');
+    if (north) {
+      const outer = [[21.2, 12], [22.5, 12], [22.5, 12.76], [21.7, 13.5], [20.6, 13.5]]
+        .map(([x,z]) => localToWorldXZ(north,x,z));
+      const xs = outer.map(p => p[0]), zs = outer.map(p => p[1]);
+      colliders.push({kind: 'polyShell', groupId: 'N', label: 'North angled fin',
+        outer, voids: [], minX: Math.min(...xs), maxX: Math.max(...xs),
+        minZ: Math.min(...zs), maxZ: Math.max(...zs)});
+    }
+
+    const pRoot = state.rootById.get('P');
+    if (pRoot) {
+      pRoot.updateMatrixWorld(true);
+      const pLbl = labelFor('P', 'Central portico');
+      for (const [lz, tag] of [
+        [P_INNER_COLS_LOCAL_Z[0], 'inner column (north)'],
+        [P_INNER_COLS_LOCAL_Z[1], 'inner column (south)'],
+      ] as const) {
+        colliders.push(
+          makeBoxCollider(
+            'P',
+            `${pLbl} ${tag}`,
+            localToWorldXZ(pRoot, P_INNER_COL_LOCAL_X - P_INNER_COL_HALF, lz - P_INNER_COL_HALF),
+            localToWorldXZ(pRoot, P_INNER_COL_LOCAL_X + P_INNER_COL_HALF, lz + P_INNER_COL_HALF)
+          )
+        );
+      }
+      for (let i = 0; i < P_PLANTER_LOCAL_Z_RANGES.length; i++) {
+        const [z0, z1] = P_PLANTER_LOCAL_Z_RANGES[i];
+        colliders.push(
+          makeBoxCollider(
+            'P',
+            `${pLbl} planter (${i === 0 ? 'north' : 'south'})`,
+            localToWorldXZ(pRoot, P_PLANTER_LOCAL_X_RANGE[0], z0),
+            localToWorldXZ(pRoot, P_PLANTER_LOCAL_X_RANGE[1], z1)
+          )
+        );
+      }
+    }
+
+    const cRoot = state.rootById.get('C');
+    if (cRoot) {
+      cRoot.updateMatrixWorld(true);
+      const cLbl = labelFor('C', 'C Block');
+      colliders.push(
+        // Administrative Block door & frame surround (front face world X = -20.90; player stops >= -20.45)
+        makeBoxCollider(
+          'C',
+          `${cLbl} admin entrance door`,
+          localToWorldXZ(cRoot, C_EAST_WALL_LOCAL_X, C_ENTRANCE_LOCAL_Z - C_ADMIN_DOOR_HALF_Z),
+          localToWorldXZ(cRoot, C_ADMIN_DOOR_LOCAL_X_MAX, C_ENTRANCE_LOCAL_Z + C_ADMIN_DOOR_HALF_Z)
+        ),
+        // Glazed bays including vertical frames at X=-21.035.
+        makeBoxCollider(
+          'C',
+          `${cLbl} glazed bay (north)`,
+          localToWorldXZ(cRoot, C_EAST_WALL_LOCAL_X, -6.5),
+          localToWorldXZ(cRoot, C_GLASS_BAY_LOCAL_X_MAX, C_ENTRANCE_LOCAL_Z - C_ADMIN_DOOR_HALF_Z)
+        ),
+        makeBoxCollider(
+          'C',
+          `${cLbl} glazed bay (south)`,
+          localToWorldXZ(cRoot, C_EAST_WALL_LOCAL_X, C_ENTRANCE_LOCAL_Z + C_ADMIN_DOOR_HALF_Z),
+          localToWorldXZ(cRoot, C_GLASS_BAY_LOCAL_X_MAX, 8.5)
+        ),
+        // Include the full length of both projecting towers and their edging.
+        makeBoxCollider(
+          'C',
+          `${cLbl} corner tower (north)`,
+          localToWorldXZ(cRoot, C_EAST_WALL_LOCAL_X, -8.87),
+          localToWorldXZ(cRoot, C_CORNER_TOWER_LOCAL_X_MAX, -5.8)
+        ),
+        makeBoxCollider(
+          'C',
+          `${cLbl} corner tower (south)`,
+          localToWorldXZ(cRoot, C_EAST_WALL_LOCAL_X, 7.8),
+          localToWorldXZ(cRoot, C_CORNER_TOWER_LOCAL_X_MAX, 10.87)
+        )
+      );
+      for (let i = 0; i < C_ADMIN_COLS_LOCAL_Z.length; i++) {
+        const lz = C_ADMIN_COLS_LOCAL_Z[i];
+        colliders.push(
+          makeBoxCollider(
+            'C',
+            `${cLbl} vestibule column (${i === 0 ? 'north' : 'south'})`,
+            localToWorldXZ(cRoot, C_ADMIN_COL_LOCAL_X - C_ADMIN_COL_HALF, lz - C_ADMIN_COL_HALF),
+            localToWorldXZ(cRoot, C_ADMIN_COL_LOCAL_X + C_ADMIN_COL_HALF, lz + C_ADMIN_COL_HALF)
+          )
+        );
+      }
+    }
   }
 
   // 7. Solid trunk footprints at walking height (crowns excluded). Transformed in parent-local space
@@ -581,6 +886,52 @@ export function findNearestSafePosition(
     }
   }
   return null;
+}
+
+export interface SafePoseRecoveryResult {
+  status: 'unchanged' | 'nearest' | 'spawn' | 'failed';
+  x: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+}
+
+/**
+ * Validate a player pose after a collision-world change (such as toggling 07-BOOTH).
+ * Keeps ordinary valid positions unchanged; recovers to nearest supported ground preserving
+ * yaw/pitch first; falls back to a verified spawn pose only when nearest search fails;
+ * reports 'failed' so the caller can safely revert the collision change.
+ */
+export function recoverSafePose(
+  world: CollisionWorld,
+  x: number,
+  z: number,
+  yaw: number,
+  pitch: number,
+  sampleGround?: GroundSampler,
+  fallbackSpawn?: { x: number; z: number; yaw: number; pitch: number; valid: boolean }
+): SafePoseRecoveryResult {
+  if (isPositionWalkable(world, x, z, sampleGround)) {
+    return { status: 'unchanged', x, z, yaw, pitch };
+  }
+  const nearest = findNearestSafePosition(world, x, z, sampleGround);
+  if (nearest) {
+    return { status: 'nearest', x: nearest.x, z: nearest.z, yaw, pitch };
+  }
+  if (
+    fallbackSpawn &&
+    fallbackSpawn.valid &&
+    isPositionWalkable(world, fallbackSpawn.x, fallbackSpawn.z, sampleGround)
+  ) {
+    return {
+      status: 'spawn',
+      x: fallbackSpawn.x,
+      z: fallbackSpawn.z,
+      yaw: fallbackSpawn.yaw,
+      pitch: fallbackSpawn.pitch,
+    };
+  }
+  return { status: 'failed', x, z, yaw, pitch };
 }
 
 /** Build a toggleable wireframe debug overlay showing every active collider outline at Y = 0.25m. */
