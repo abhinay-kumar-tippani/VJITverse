@@ -299,6 +299,23 @@ body,
   font-size: 0.86rem;
 }
 
+.preview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-height: 650px) {
+  .info-body {
+    gap: 4px;
+  }
+
+  .vj-ui .preview-links .vj-btn {
+    padding-inline: 6px;
+    font-size: 0.82rem;
+  }
+}
+
 .info-actions {
   display: flex;
   flex-direction: column;

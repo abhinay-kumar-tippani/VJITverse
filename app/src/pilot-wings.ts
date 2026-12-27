@@ -8,22 +8,15 @@ import { CampusState } from './campus';
  *   and all protected assets untouched.
  * - Zero external downloads; all signage, crests, and window grilles are procedural CanvasTextures.
  * - Excludes temporary posters, event standees, and unverified indoor links/rooms.
- * - Discrepancy note (`P22` vs filmed): `S` defaults to the filmed pair (Artificial Intelligence left,
- *   Information Technology right; V04-S017, V03-S007). `southP22Sign` reversibly switches `S`'s left sign
- *   to Computer Science and Engineering (AI & ML) matching P22_front_unknown.jpg. Neither sign schedule is
- *   claimed to be currently verified.
+ * - South Block boards are permanent and shared by both modes.
  */
-export interface WingsVariantState {
-  southP22Sign: boolean;
-}
-
 export interface WingsPilotStats {
   enabled: boolean;
   built: boolean;
   centreAxisRatio: number;
   porticoColumns: number;
   bayPitchM: null;
-  sSignMode: 'filmed' | 'p22';
+  sSignMode: 'confirmed';
   wingPortholes: number;
   windowGrilles: number;
   planters: number;
@@ -36,14 +29,11 @@ export interface WingsPilotStats {
   variantsOnTriangles: number;
   materialSwaps: number;
   externalBytesTransferred: number;
-  variants: WingsVariantState;
 }
 
 export interface WingsPilotController {
   isEnabled: () => boolean;
   setEnabled: (enabled: boolean) => void;
-  getVariants: () => WingsVariantState;
-  setVariants: (patch: Partial<WingsVariantState>) => WingsVariantState;
   getWalkableSurfaces: () => THREE.Object3D[];
   getStats: () => WingsPilotStats;
   dispose: () => void;
@@ -307,11 +297,8 @@ export function createWingsPilot(
   void scene;
   let enabled = false;
   let built = false;
-  let variants: WingsVariantState = { southP22Sign: false };
 
   let sGroup: THREE.Group | null = null;
-  let sSignFilmedLeft: THREE.Mesh | null = null;
-  let sSignP22Left: THREE.Mesh | null = null;
   let nGroup: THREE.Group | null = null;
   let cGroup: THREE.Group | null = null;
   let pGroup: THREE.Group | null = null;
@@ -330,7 +317,6 @@ export function createWingsPilot(
   let adminDoorCue = false;
 
   let baseTris = 0;
-  let p22SignTris = 0;
 
   function trackGeo<T extends THREE.BufferGeometry>(g: T): T {
     createdGeometries.push(g);
@@ -468,71 +454,28 @@ export function createWingsPilot(
       id: 'S' | 'N',
       localWallX: number,
       entranceLocalZ: number,
-      leftFilmedLines: string[],
-      leftP22Lines: string[] | null,
-      rightLines: string[]
-    ): { group: THREE.Group; filmedLeft: THREE.Mesh; p22Left: THREE.Mesh | null } {
+    ): THREE.Group {
       root.updateMatrixWorld(true);
       const g = new THREE.Group();
       g.name = `vj_stage08b_${id.toLowerCase()}`;
       g.visible = false;
 
-      // 1. Department signage flanking the gold entrance (Y = 3.48..4.18, clear of G [1.3..3.25] & G+1 [5.0..6.8]).
-      // Facing -X (west) from lawn/courts: +Z is viewer's LEFT, -Z is viewer's RIGHT.
-      const leftFilmedTex = trackTex(createDeptSignTexture(leftFilmedLines, leftFilmedLines.length === 1 ? 52 : 46));
-      const leftFilmedMat = trackMat(
-        new THREE.MeshStandardMaterial({ map: leftFilmedTex, roughness: 0.44, metalness: 0.06 })
-      );
-      const filmedLeft = addBoxAtBounds(
-        g,
-        unitBox,
-        makeEastFacingSignMats(signFrameMat, leftFilmedMat),
-        localWallX + 0.03,
-        localWallX + 0.1,
-        3.48,
-        4.18,
-        entranceLocalZ + WING_PLANTER_INNER_DZ,
-        entranceLocalZ + WING_PLANTER_OUTER_DZ,
-        `vj_08b_${id.toLowerCase()}_sign_left_filmed`
-      );
-
-      let p22Left: THREE.Mesh | null = null;
-      if (leftP22Lines) {
-        const p22Tex = trackTex(createDeptSignTexture(leftP22Lines, 38));
-        const p22Mat = trackMat(
-          new THREE.MeshStandardMaterial({ map: p22Tex, roughness: 0.44, metalness: 0.06 })
-        );
-        p22Left = addBoxAtBounds(
-          g,
-          unitBox,
-          makeEastFacingSignMats(signFrameMat, p22Mat),
-          localWallX + 0.03,
-          localWallX + 0.1,
-          3.48,
-          4.18,
-          entranceLocalZ + WING_PLANTER_INNER_DZ,
-          entranceLocalZ + WING_PLANTER_OUTER_DZ,
-          `vj_08b_${id.toLowerCase()}_sign_left_p22`
-        );
-        p22Left.visible = false;
+      // The North boards remain part of the optional facade treatment.
+      if (id === 'N') {
+        const boards = [
+          ['left_filmed', ['COMPUTER SCIENCE AND', 'ENGINEERING'], 1],
+          ['right', ['ELECTRICAL AND', 'ELECTRONICS ENGINEERING'], -1],
+        ] as const;
+        for (const [name, lines, side] of boards) {
+          const map = trackTex(createDeptSignTexture([...lines], 46));
+          const mat = trackMat(new THREE.MeshStandardMaterial({ map, roughness: 0.44, metalness: 0.06 }));
+          addBoxAtBounds(g, unitBox, makeEastFacingSignMats(signFrameMat, mat),
+            localWallX + 0.03, localWallX + 0.1, 3.48, 4.18,
+            entranceLocalZ + (side > 0 ? WING_PLANTER_INNER_DZ : -WING_PLANTER_OUTER_DZ),
+            entranceLocalZ + (side > 0 ? WING_PLANTER_OUTER_DZ : -WING_PLANTER_INNER_DZ),
+            'vj_08b_n_sign_' + name);
+        }
       }
-
-      const rightTex = trackTex(createDeptSignTexture(rightLines, rightLines.length === 1 ? 52 : 46));
-      const rightMat = trackMat(
-        new THREE.MeshStandardMaterial({ map: rightTex, roughness: 0.44, metalness: 0.06 })
-      );
-      addBoxAtBounds(
-        g,
-        unitBox,
-        makeEastFacingSignMats(signFrameMat, rightMat),
-        localWallX + 0.03,
-        localWallX + 0.1,
-        3.48,
-        4.18,
-        entranceLocalZ - WING_PLANTER_OUTER_DZ,
-        entranceLocalZ - WING_PLANTER_INNER_DZ,
-        `vj_08b_${id.toLowerCase()}_sign_right`
-      );
 
       // 2. Circular porthole cutouts along both projecting ochre entrance fins (dz = ±1.75; V03-S007, V04-S017, V04-S022).
       const portholeRingMatrices: THREE.Matrix4[] = [];
@@ -641,41 +584,21 @@ export function createWingsPilot(
       }
 
       root.add(g);
-      return { group: g, filmedLeft, p22Left };
+      return g;
     }
 
     // --- 1. SOUTH BLOCK (S, pivot [-32.5, 0, -174.5]) ---
     const sRoot = campus.rootById.get('S');
     if (sRoot) {
       applyMaterialTuning(sRoot, 'vj_08b_s', matCache);
-      const builtS = buildWingFacade(
-        sRoot,
-        'S',
-        S_EAST_WALL_LOCAL_X,
-        S_ENTRANCE_LOCAL_Z,
-        ['ARTIFICIAL INTELLIGENCE'],
-        ['COMPUTER SCIENCE AND ENGINEERING', '(AI & ML)'],
-        ['INFORMATION TECHNOLOGY']
-      );
-      sGroup = builtS.group;
-      sSignFilmedLeft = builtS.filmedLeft;
-      sSignP22Left = builtS.p22Left;
+      sGroup = buildWingFacade(sRoot, 'S', S_EAST_WALL_LOCAL_X, S_ENTRANCE_LOCAL_Z);
     }
 
     // --- 2. NORTH BLOCK (N, pivot [-33.0, 0, -256.5], independent R05 footprint) ---
     const nRoot = campus.rootById.get('N');
     if (nRoot) {
       applyMaterialTuning(nRoot, 'vj_08b_n', matCache);
-      const builtN = buildWingFacade(
-        nRoot,
-        'N',
-        N_EAST_WALL_LOCAL_X,
-        N_ENTRANCE_LOCAL_Z,
-        ['COMPUTER SCIENCE AND', 'ENGINEERING'],
-        null,
-        ['ELECTRICAL AND', 'ELECTRONICS ENGINEERING']
-      );
-      nGroup = builtN.group;
+      nGroup = buildWingFacade(nRoot, 'N', N_EAST_WALL_LOCAL_X, N_ENTRANCE_LOCAL_Z);
     }
 
     // --- 3. CENTRAL BLOCK (C, pivot [-39.5, 0, -214.5]) ---
@@ -918,15 +841,12 @@ export function createWingsPilot(
       pRoot.add(pGroup);
     }
 
-    // Compute exact triangle counts separating optional P22 sign mesh from base Stage 08b detailing
-    p22SignTris = sSignP22Left ? countMeshTris(sSignP22Left) : 0;
-    const totalAll =
+    baseTris =
       (sGroup ? countMeshTris(sGroup) : 0) +
       (nGroup ? countMeshTris(nGroup) : 0) +
       (cGroup ? countMeshTris(cGroup) : 0) +
       (pGroup ? countMeshTris(pGroup) : 0);
-    // Note: sSignFilmedLeft and sSignP22Left are mutually exclusive; baseTris counts everything except the inactive sign.
-    baseTris = totalAll - p22SignTris;
+
   }
 
   function applyVisibilityAndSwaps() {
@@ -935,8 +855,6 @@ export function createWingsPilot(
     if (nGroup) nGroup.visible = enabled;
     if (cGroup) cGroup.visible = enabled;
     if (pGroup) pGroup.visible = enabled;
-    if (sSignFilmedLeft) sSignFilmedLeft.visible = enabled && !variants.southP22Sign;
-    if (sSignP22Left) sSignP22Left.visible = enabled && variants.southP22Sign;
 
     for (const swap of materialSwaps) {
       swap.mesh.material = enabled ? swap.pilot : swap.original;
@@ -953,23 +871,7 @@ export function createWingsPilot(
     setEnabled: (next: boolean) => {
       if (next && !built) buildOnce();
       enabled = next;
-      if (!enabled) {
-        variants = { southP22Sign: false };
-      }
       applyVisibilityAndSwaps();
-    },
-    getVariants: () => ({ ...variants }),
-    setVariants: (patch: Partial<WingsVariantState>) => {
-      if (!enabled) {
-        variants = { southP22Sign: false };
-        return { ...variants };
-      }
-      variants = {
-        southP22Sign:
-          patch.southP22Sign !== undefined ? Boolean(patch.southP22Sign) : variants.southP22Sign,
-      };
-      applyVisibilityAndSwaps();
-      return { ...variants };
     },
     getWalkableSurfaces: () => (enabled ? [...walkableSurfaces] : []),
     getStats: (): WingsPilotStats => ({
@@ -978,20 +880,19 @@ export function createWingsPilot(
       centreAxisRatio: 0.5,
       porticoColumns: 4,
       bayPitchM: null,
-      sSignMode: variants.southP22Sign ? 'p22' : 'filmed',
+      sSignMode: 'confirmed',
       wingPortholes,
       windowGrilles,
       planters,
       porticoCollars,
       porticoCrests,
       adminDoorCue,
-      allocatedTriangles: baseTris + p22SignTris,
+      allocatedTriangles: baseTris,
       activeTriangles: computeActiveTriangles(),
       variantsOffTriangles: baseTris,
       variantsOnTriangles: baseTris,
       materialSwaps: materialSwaps.length,
       externalBytesTransferred: 0,
-      variants: { ...variants },
     }),
     dispose: () => {
       for (const swap of materialSwaps) {
@@ -1002,8 +903,6 @@ export function createWingsPilot(
         g?.removeFromParent();
       }
       sGroup = null;
-      sSignFilmedLeft = null;
-      sSignP22Left = null;
       nGroup = null;
       cGroup = null;
       pGroup = null;

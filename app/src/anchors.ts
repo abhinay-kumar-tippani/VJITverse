@@ -171,7 +171,8 @@ export const ANCHOR_DEFS: AnchorDef[] = [
     labelLocalXZ: [0, 0],
     // Facing S Block sign directly while keeping open passage toward C visible
     approachParentId: 'S',
-    approachLocalXZ: [28.05, 0.0],
+    portraitPreviewFov: 112,
+    approachLocalXZ: [30.4, 0.0],
     aimLocalXZ: [23.46, -0.00479],
     approachPitch: 0.21,
     featured: false,
@@ -229,6 +230,7 @@ export const ANCHOR_DEFS: AnchorDef[] = [
     labelLocalXZ: [0, 0],
     // Readers forecourt stepped back so "READERS" lettering and doors sit cleanly in frame
     approachParentId: 'R6',
+    portraitPreviewFov: 112,
     approachLocalXZ: [0.0, 24.5],
     aimLocalXZ: [0.01092, 13.526],
     approachPitch: 0.13,

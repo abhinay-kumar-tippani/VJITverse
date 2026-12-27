@@ -184,8 +184,9 @@ describe('VJITverse R05 collision and navigation checks', () => {
 
     // Center of A Block courtyard is open
     expect(isPositionWalkable(world, -0.5, -57.5)).toBe(true);
-    // East wing wall of A Block is solid
-    expect(isPositionWalkable(world, -0.5 + 14.0, -57.5)).toBe(false);
+    // Enter the east lobby, with a solid wall immediately beside it.
+    expect(isPositionWalkable(world, -0.5 + 14.0, -57.5)).toBe(true);
+    expect(isPositionWalkable(world, -0.5 + 14.0, -54.5)).toBe(false);
 
     // Center of D Block courtyard is open
     expect(isPositionWalkable(world, -20.0, -315.5)).toBe(true);

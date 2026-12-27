@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { buildStudy, enabledStudies, studies } from './studies';
+import { buildStudy, enabledStudies, studies, type StudyId } from './studies';
 import './study-viewer.css';
 
-export function openStudies(root: HTMLElement, onExit: () => void): HTMLDialogElement {
+export function openStudies(root: HTMLElement, onExit: () => void, initial?: StudyId): HTMLDialogElement {
   const choices = studies.filter(([id]) => enabledStudies[id]);
   if (!choices.length) throw new Error('No previews enabled');
   const dialog = document.createElement('dialog');
@@ -28,6 +28,7 @@ export function openStudies(root: HTMLElement, onExit: () => void): HTMLDialogEl
     </footer>`;
   const select = dialog.querySelector('select')!;
   choices.forEach(([id, title]) => select.add(new Option(title, id)));
+  if (initial && choices.some(([id]) => id === initial)) select.value = initial;
   const view = dialog.querySelector<HTMLElement>('.study-view')!;
   const back = dialog.querySelector<HTMLButtonElement>('[data-back]')!;
   const forward = dialog.querySelector<HTMLButtonElement>('[data-next]')!;
@@ -101,7 +102,7 @@ export function openStudies(root: HTMLElement, onExit: () => void): HTMLDialogEl
     distance += dir * Math.min(1, (selection[4] - selection[3]) / 6);
     refresh();
   }
-  select.addEventListener('change', switchView);
+  select.addEventListener('change', () => { switchView(); canvas.focus(); });
   reset.onclick = resetView;
   back.onclick = () => move(-1);
   forward.onclick = () => move(1);

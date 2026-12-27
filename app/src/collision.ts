@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { coverPlan, entranceOutline, entrances } from './entrances';
 import { CampusState, localToWorldXZ } from './campus';
 import {
   R7_WORKSHOP_BAY_HALF_W,
@@ -249,7 +250,7 @@ export function buildCollisionWorld(
     if (!def || !root || !def.approxOutlineLocalXZm) continue;
 
     root.updateMatrixWorld(true);
-    const outer = def.approxOutlineLocalXZm.map(([lx, lz]) =>
+    const outer = entranceOutline(id, def.approxOutlineLocalXZm).map(([lx, lz]) =>
       localToWorldXZ(root, lx, lz)
     );
     const voids = (def.approxVoidsLocalXZm ?? []).map((ring) =>
@@ -265,6 +266,33 @@ export function buildCollisionWorld(
       voids,
       ...b,
     });
+  }
+
+  for (const [x, z] of coverPlan(state)?.posts ?? []) {
+    colliders.push(makeBoxCollider('R6', 'Covered walkway post', [x - 0.13, z - 0.13], [x + 0.13, z + 0.13]));
+  }
+  for (const side of [-1, 1]) {
+    const e = state.rootById.get('R4'),
+      a = state.rootById.get('R8');
+    const { x, z, half } = entrances.R4;
+    if (e)
+      colliders.push(
+        makeBoxCollider(
+          'R4',
+          'Main grille',
+          localToWorldXZ(e, x + side * (half - 0.5), z + 0.32),
+          localToWorldXZ(e, x + side * half, z + 0.82)
+        )
+      );
+    if (a)
+      colliders.push(
+        makeBoxCollider(
+          'R8',
+          'A Block canopy',
+          localToWorldXZ(a, 20.84, side * 2.47),
+          localToWorldXZ(a, 21.28, side * 2.87)
+        )
+      );
   }
 
   // 3. Main Gate G0 — split into left gatehouse, right granite pier, rear columns, and flanking walls.
@@ -284,7 +312,7 @@ export function buildCollisionWorld(
         'G0',
         `${g0Label} right granite pier`,
         localToWorldXZ(g0, 5.1, -1.6),
-        localToWorldXZ(g0, 9.4, 1.25)
+        localToWorldXZ(g0, 9.4, 1.55)
       ),
       // Rear lattice support columns verified from R05 GLB (local Z [-7.25, -5.67], X ±[4.85, 6.27])
       makeBoxCollider(

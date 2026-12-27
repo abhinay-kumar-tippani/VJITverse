@@ -6,7 +6,7 @@ export const studies = [
   [
     'passage',
     'A · Examination courtyard',
-    'Walk through the covered passage and back. The library is a separate view.',
+    'Walk through the covered passage. Turn right inside A Block for the library.',
     -4,
     15,
     0.08,
@@ -14,18 +14,36 @@ export const studies = [
   [
     'library',
     'Library · Reference Section',
-    'Cubbies, periodicals and reference stacks. No route to this room is confirmed.',
+    'Turn right inside A Block on the ground floor. Explore the reference stacks and reading tables.',
     0.7,
     8,
     -0.06,
   ],
   [
     'workshop',
-    'B Block · Drafting study',
-    'Look down the central aisle from the doorway. The room number and floor are unconfirmed.',
+    'B-401 · Drafting room',
+    'Fourth floor · First drafting room. B-402 has a mirrored layout.',
     -3.5,
     10.9,
     0.075,
+  ],
+  [
+    'b402',
+    'B-402 · Drafting room',
+    'Fourth floor · Second drafting room. The tables mirror those in B-401.',
+    -3.5, 10.9, 0.075,
+  ],
+  [
+    'b001',
+    'B-001 · B Block',
+    'B Block · B-001. The furniture layout is illustrative.',
+    0.7, 9.6, -0.07,
+  ],
+  [
+    'cLab',
+    'C Block · Lab',
+    'The room number is unconfirmed. This example shows a computer lab layout.',
+    0.7, 9.6, -0.08,
   ],
   [
     'classroom',
@@ -38,7 +56,7 @@ export const studies = [
   [
     'auditorium',
     'E · Auditorium entrance',
-    'The recording shows only the red wall and closed timber doors.',
+    'Enter E Block through the main grille and turn right for these ground-floor doors.',
     -5,
     -1.4,
     0.08,
@@ -92,6 +110,9 @@ export const enabledStudies: Record<StudyId, boolean> = {
   passage: true,
   library: true,
   workshop: true,
+  b402: true,
+  b001: true,
+  cLab: true,
   classroom: true,
   auditorium: true,
   e410: true,
@@ -183,7 +204,7 @@ export function buildStudy(id: StudyId) {
     ctx.strokeRect(7, 7, 1010, canvas.height - 14);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '700 ' + Math.min(canvas.height * 0.55, 1500 / text.length) + 'px Arial';
+    ctx.font = '700 ' + Math.min(canvas.height * 0.55, 1500 / text.length) + 'px Arial, "Liberation Sans", "Open Sans", sans-serif';
     ctx.fillText(text, 512, canvas.height * 0.53, 958);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
@@ -216,7 +237,7 @@ export function buildStudy(id: StudyId) {
     w: number,
     l: number,
     h: number,
-    windows: 'left' | 'corner' | 'both' | 'none',
+    windows: 'left' | 'right' | 'corner' | 'both' | 'none',
     open = false,
   ) {
     tiles(w, 0, l);
@@ -226,7 +247,7 @@ export function buildStudy(id: StudyId) {
     for (const side of [-1, 1]) {
       block(white, side * (w / 2 + 0.1), h / 2, l / 2, 0.2, h, l);
       block(0x77797b, side * (w / 2 - 0.02), 0.09, l / 2, 0.04, 0.18, l);
-      if (windows === 'both' || (side < 0 && windows !== 'none')) {
+      if (windows === 'both' || (windows !== 'none' && side === (windows === 'right' ? 1 : -1))) {
         for (let i = 1.8; i < l - 1; i += 3.3) windowGrid(side * (w / 2 - 0.09), i, 2.55, side);
       }
     }
@@ -381,7 +402,8 @@ export function buildStudy(id: StudyId) {
   function classroom(workshop: boolean) {
     const w = 9,
       l = 12;
-    shell(w, l, 3.8, workshop ? 'left' : 'corner', workshop);
+    const mirrored = id === 'b402';
+    shell(w, l, 3.8, workshop ? (mirrored ? 'right' : 'left') : 'corner', workshop);
     // FIELD-02 normalized floor plans. Row count and dimensions are illustrative.
     const rows = workshop ? [0.2, 0.37, 0.54, 0.71, 0.88] : [0.12, 0.26, 0.4, 0.54, 0.68];
     for (const side of [-1, 1]) {
@@ -390,7 +412,19 @@ export function buildStudy(id: StudyId) {
       for (const center of rows) {
         const d = l * center;
         table(x, d, width, workshop ? 0.09 * l : 0.55, workshop ? 0xe0d2b6 : 0xd2ac7d);
-        if (!workshop) {
+        if (workshop) {
+          // Pitched drawing boards, pale drawing sheets and metal parallel rulers.
+          for (const seat of [-1, 1]) {
+            const u = x + seat * 0.665;
+            block(0x9e6a39, u, 0.936, d, 1.22, 0.045, 0.88, 0, 0, 0.16);
+            block(0xfff7de, u, 0.964, d, 1.07, 0.008, 0.75, 0, 0, 0.16);
+            block(0x657988, u, 0.948, d - 0.17, 1.21, 0.017, 0.042, 0, 0, 0.16);
+            block(dark, u, 0.869, d - 0.44, 1.22, 0.048, 0.027);
+            post(dark, u, 0.25, d - 0.82, 0.043, 0.47);
+            post(wood, u, 0.49, d - 0.82, 0.21, 0.061);
+            post(dark, u, 0.03, d - 0.82, 0.19, 0.05);
+          }
+        } else {
           table(x, d - 0.64, width, 0.35, 0xc79667, 0.455);
           block(0xa76b42, x, 0.777, d - 0.81, width, 0.36, 0.058);
           for (const k of [-1, 1])
@@ -406,8 +440,9 @@ export function buildStudy(id: StudyId) {
         block(wood, s * 1.1, 1.43, 0, 0.11, 2.86, 0.25);
       }
       block(white, 0, 3.3, 0, 2.2, 1, 0.2);
-      block(wood, -1.03, 1.37, -0.49, 0.11, 2.74, 1.06);
-      // The nearby workshop plate cannot be tied to this doorway.
+      block(wood, mirrored ? 1.03 : -1.03, 1.37, -0.49, 0.11, 2.74, 1.06);
+      sign(mirrored ? 'B-402' : 'B-401', 0, 3.18, -0.13, 1.48, 0.49);
+      block(0x204941, 0, 1.88, l-0.07, 4.7, 1.55, 0.09);
     } else {
       block(0x523e33, 0, 1.92, l - 0.06, 4.86, 1.57, 0.11);
       block(0x1b5446, 0, 1.92, l - 0.134, 4.75, 1.45, 0.05);
@@ -419,8 +454,35 @@ export function buildStudy(id: StudyId) {
 
   switch (id) {
     case 'workshop':
+    case 'b402':
+      classroom(true);
+      break;
+    case 'b001':
     case 'classroom':
-      classroom(id === 'workshop');
+      classroom(false);
+      if (id === 'b001') sign('B-001', 0, 3.1, 11.82, 1.57, 0.45);
+      break;
+    case 'cLab':
+      shell(10, 12, 3.8, 'both');
+      sign('C BLOCK  ·  LAB', 0, 2.98, 11.88, 2.78, 0.5);
+      block(0x33564f, 0, 1.82, 11.9, 4.9, 1.55, 0.09);
+      for (const side of [-1, 1]) {
+        for (const d of [2.4, 4.7, 7, 9.3]) {
+          table(side * 2.64, d, 3.48, 0.92, 0xb38a62);
+          for (const i of [-1, 0, 1]) {
+            const x = side * 2.64 + i * 1.12;
+            block(dark, x, 0.86, d + 0.16, 0.37, 0.04, 0.21);
+            block(dark, x, 1, d + 0.16, 0.05, 0.28, 0.06);
+            block(0x232e37, x, 1.22, d + 0.16, 0.75, 0.44, 0.058);
+            block(0x396785, x, 1.22, d + 0.125, 0.69, 0.38, 0.012);
+            block(0x242e36, x, 0.854, d - 0.18, 0.52, 0.035, 0.18);
+            block(0x75818a, x, 0.874, d - 0.18, 0.47, 0.009, 0.13);
+            block(dark, x + 0.38, 0.86, d - 0.18, 0.09, 0.055, 0.13);
+            table(x, d - 0.84, 0.48, 0.47, blue, 0.46);
+            block(blue, x, 0.77, d - 1.04, 0.48, 0.58, 0.05);
+          }
+        }
+      }
       break;
     case 'passage':
       tiles(24, -5, 21, 0xcbbea5, 1.5);
@@ -511,6 +573,22 @@ export function buildStudy(id: StudyId) {
       const palm = id === 'seating';
       tiles(24, -2, 13, palm ? 0xebe7de : 0xbcb4aa);
       block(palm ? white : 0xbab3a2, 0, 2.51, 12, 20, 5, 0.2);
+      // Frame each independent court without inferring a connecting corridor.
+      for (const s of [-1, 1]) {
+        block(white, s * 10.8, 3.4, 5.5, 0.2, 6.8, 14);
+        for (const d of [0, 4, 8, 12]) block(white, s * 9.8, 3.55, d, 0.38, 7.1, 0.38);
+        for (const y of [1.8, 5.2]) {
+          for (const d of [2, 6, 10]) {
+            block(dark, s * 10.67, y, d, 0.08, 1.6, 2.2);
+            for (const i of [-1, 1]) block(0x598297, s * 10.62, y, d + i * 0.52, 0.04, 1.45, 0.98);
+          }
+        }
+        for (const y of [3.4, 6.8]) {
+          block(white, s * 9.8, y, 5.5, 2.2, 0.23, 14);
+          block(dark, s * 8.8, y + 0.91, 5.5, 0.05, 0.055, 14);
+          for (let d = -1; d < 13; d += 0.7) block(dark, s * 8.8, y + 0.49, d, 0.045, 0.84, 0.045);
+        }
+      }
       for (const x of palm ? [-2.25, 2.25] : [0]) {
         const width = palm ? 2.25 : 4.3;
         block(0x484341, x, 0.22, 6, width, 0.44, width);

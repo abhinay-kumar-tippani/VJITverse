@@ -48,6 +48,10 @@ describe('Prompt 02 wayfinding directory & search', () => {
         .sort((a, b) => b.score - a.score)
         .map((x) => x.id);
 
+    for (const query of ['B-401','B402','B-001','U2','drafting']) expect(topIds(query)[0]).toBe('R7');
+    for (const query of ['lab','U1']) expect(topIds(query)[0]).toBe('C');
+    for (const query of ['Health Center','Health Centre','covered walkway']) expect(topIds(query)[0]).toBe('R6');
+    expect(topIds('Information Technology')[0]).toBe('S');
     expect(topIds('Library')[0]).toBe('R8');
     expect(topIds('auditorium')[0]).toBe('R4');
     expect(topIds('Readers')[0]).toBe('R6');

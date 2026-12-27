@@ -434,8 +434,7 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     const bkt = createBktPilot(scene, campus);
 
     // Isolated while OFF
-    expect(bkt.setVariants({ kTealMint: true, courtPaintVariant: true })).toEqual({
-      kTealMint: false,
+    expect(bkt.setVariants({ courtPaintVariant: true })).toEqual({
       courtPaintVariant: false,
     });
     expect(bkt.getStats().built).toBe(false);
@@ -454,9 +453,9 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     expect(offVarStats.kShutterHousings).toBe(K_EAST_DOOR_LOCAL_Z.length);
     expect(offVarStats.kWindowGrilles).toBe(K_EAST_WINDOW_LOCAL_Z.length);
 
-    // Turn on booth study & both BKT variants
+    // Turn on booth study & the court paint variant
     pilot.setGateStudy({ boothForward: true });
-    bkt.setVariants({ kTealMint: true, courtPaintVariant: true });
+    bkt.setVariants({ courtPaintVariant: true });
     expect(bkt.getStats().activeTriangles).toBe(offVarStats.variantsOnTriangles);
 
     // Force booth recovery rejection on Pilot OFF -> BOTH modules must stay ON with ALL selections preserved!
@@ -465,7 +464,7 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     expect(pilot.isEnabled()).toBe(true);
     expect(bkt.isEnabled()).toBe(true);
     expect(pilot.getGateStudy().boothForward).toBe(true);
-    expect(bkt.getVariants()).toEqual({ kTealMint: true, courtPaintVariant: true });
+    expect(bkt.getVariants()).toEqual({ courtPaintVariant: true });
     expect(bkt.getStats().activeTriangles).toBe(offVarStats.variantsOnTriangles);
 
     // Allow deactivation -> BOTH clear cleanly, activeTriangles = 0, original materials restored
@@ -474,7 +473,7 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     expect(pilot.isEnabled()).toBe(false);
     expect(bkt.isEnabled()).toBe(false);
     expect(pilot.getGateStudy()).toEqual({ boothForward: false, leftRise: false, leftDepth: false });
-    expect(bkt.getVariants()).toEqual({ kTealMint: false, courtPaintVariant: false });
+    expect(bkt.getVariants()).toEqual({ courtPaintVariant: false });
     expect(bkt.getStats().activeTriangles).toBe(0);
     for (const [mesh, mat] of origMats.entries()) {
       expect(mesh.material).toBe(mat);

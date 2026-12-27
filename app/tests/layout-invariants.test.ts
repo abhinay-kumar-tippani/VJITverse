@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { installCampusDetails } from '../src/campus-details';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   CampusRegister,
   CampusState,
@@ -284,6 +285,103 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
       [[-24,-238],[-50,-238]], [[-24,-191],[-50,-191]]];
     for(const points of trips) walkPolyline(live,ground,[...points,...points.slice(0,-1).reverse()],.4,'return');
   }, 30000);
+
+  it('walks the new approaches in both directions and keeps all road guides clear', async () => {
+    const model = await parseShippedGlb();
+    const campus = buildLiveState(model);
+    const roots = campus.rootById;
+    const canvas = { getContext: () => ({ fillText() {}, fillRect() {}, strokeRect() {} }) };
+    vi.stubGlobal('document', { createElement: () => canvas });
+    const changes = installCampusDetails(campus);
+    const plaza = createPlazaPilot(campus);
+    try {
+      model.updateMatrixWorld(true);
+      const path = roots.get('PATH')!;
+      const base = roots.get('BASE')!;
+      const health = roots.get('R6')!.getObjectByName('health-center')!;
+      expect(health.position.x).toBeLessThan(0);
+      expect(health.userData.lines).toEqual(['←  Health Center']);
+      const paint = roots.get('K')!.getObjectByName('K____Sides_and_clerestories_1') as THREE.Mesh;
+      expect((paint.material as THREE.MeshStandardMaterial).color.getHex()).toBe(0xffffff);
+      const roof = new THREE.Box3().setFromObject(changes.cover);
+      expect(roof.max.z).toBeCloseTo(-317.61, 2);
+      expect(roof.min.z).toBeCloseTo(-342.47, 2);
+      // Check the actual road meshes, rather than the outlines of their
+      // combined bounding boxes, at the two measured intersections.
+      for (const [pattern, x, z] of [
+        [/Canteen_drive/, -5.06, -154.97],
+        [/North_perimeter/, -54.08, -378.94],
+      ] as const) {
+        const meshes: THREE.Mesh[] = [];
+        path.traverse((m) => {
+          if (m instanceof THREE.Mesh && pattern.test(m.name)) meshes.push(m);
+        });
+        expect(meshes.length).toBe(2);
+        const cast = new THREE.Raycaster(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
+        expect(cast.intersectObjects(meshes, false)).toHaveLength(0);
+      }
+      const routes: [number, number][][] = [
+        [
+          [33.2, -57.5],
+          [13.5, -57.5],
+          [13.5, -61.45],
+        ],
+        [
+          [14.1, -318.6],
+          [14.1, -339.4],
+          [18.64, -341],
+          [18.64, -347.87],
+          [22.55, -347.87],
+        ],
+        [
+          [23, -329.4],
+          [22, -337.8],
+          [18.64, -341],
+          [18.64, -347.87],
+        ],
+      ];
+      for (const on of [false, true]) {
+        plaza.setEnabled(on);
+        const live = buildCollisionWorld(campus, {
+          includePlazaPilotColliders: on,
+          includeWingsPilotColliders: on,
+          includeBktPilotColliders: on,
+        });
+        const ground = createGroundSampler(
+          [base, path, ...changes.ground],
+          collectPilotGroundMeshes(roots),
+          () => on
+        );
+        for (const points of routes) {
+          walkPolyline(live, ground, [...points, ...points.slice(0, -1).reverse()], 0.18, 'approach');
+        }
+        for (const [name, road] of Object.entries(register.roads))
+          walkPolyline(live, ground, road.lineWorldXZm, 0.4, name);
+        for (const [x, z, dx, dz] of [
+          [13.5, -61.45, 0, -1],
+          [22.55, -347.87, 1, 0],
+          [14.1, -319.41, 2, 0],
+        ])
+          expect(resolveMove(live, x, z, dx, dz, ground).blocked).toBe(true);
+        for (const [x, z, dx, dz, distance] of [
+          [23, -57.5, -1, 0, 10],
+          [18.64, -340, 0, -1, 8],
+        ]) {
+          const ray = new THREE.Raycaster(
+            new THREE.Vector3(x, 1.65, z),
+            new THREE.Vector3(dx, 0, dz),
+            0,
+            distance
+          );
+          expect(ray.intersectObject(model, true).map((h) => h.object.name)).toEqual([]);
+        }
+      }
+    } finally {
+      plaza.dispose();
+      changes.dispose();
+      vi.unstubAllGlobals();
+    }
+  }, 60000);
 
   it('preserves distinct hostel gates, HS divider aligned to R3 midpoint, and road-free earth courtyards', () => {
     expect(register.groups.R1.floorsIncludingGround).toBe(4);

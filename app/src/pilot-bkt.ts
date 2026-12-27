@@ -6,14 +6,13 @@ import { CampusState } from './campus';
  * - Scoped strictly to B Block (`R7`), Canteen (`K`), and Basketball Court (`T`).
  * - Leaves `Q2` (Kabaddi), `G0` (Main Gate), `A` (`R8`), `TREES`, and all protected assets untouched.
  * - Zero external downloads; all signage, mesh, grille, and variant textures are tiny procedural CanvasTextures.
- * - Unsurveyed paint variants (`kTealMint`, `courtPaintVariant`) default to `false` and stay strictly
+ * - The optional court paint defaults to `false` and stays strictly
  *   isolated/disabled whenever Pilot is OFF (matching Stage 07.1 Fix 2).
  * - Engineering Workshop frontage sits on R7's lane-facing north wall (world Z ≈ -102.0..-103.6,
  *   centered at world X = -0.25 -> local X = +2.25) matching V01 01:00.7–01:16.5 and V03-S005,
  *   while leaving the original east avenue-facing B BLOCK canopy free of workshop signage or floating rails.
  */
 export interface BktVariantState {
-  kTealMint: boolean;
   courtPaintVariant: boolean;
 }
 
@@ -93,27 +92,6 @@ function createWorkshopSignTexture(): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('ENGINEERING WORKSHOP', c.width / 2, c.height / 2 + 2);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-function createCafeteriaSignTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 112;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#1b4f9c';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.strokeStyle = '#e8f0fa';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, c.width - 6, c.height - 6);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 68px "Segoe UI", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('CAFETERIA', c.width / 2, c.height / 2 + 2);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -359,11 +337,10 @@ export function createBktPilot(
   void scene;
   let enabled = false;
   let built = false;
-  let variants: BktVariantState = { kTealMint: false, courtPaintVariant: false };
+  let variants: BktVariantState = { courtPaintVariant: false };
 
   let r7Group: THREE.Group | null = null;
   let kStructGroup: THREE.Group | null = null;
-  let kVariantGroup: THREE.Group | null = null;
   let tStructGroup: THREE.Group | null = null;
   let tVariantGroup: THREE.Group | null = null;
   const walkableSurfaces: THREE.Object3D[] = [];
@@ -383,7 +360,6 @@ export function createBktPilot(
   let tEdgeTrimPieces = 0;
   let r7Tris = 0;
   let kStructTris = 0;
-  let kVariantTris = 0;
   let tStructTris = 0;
   let tVariantTris = 0;
 
@@ -792,9 +768,6 @@ export function createBktPilot(
       kStructGroup.name = 'vj_stage08a_k_struct';
       kStructGroup.visible = false;
 
-      kVariantGroup = new THREE.Group();
-      kVariantGroup.name = 'vj_stage08a_k_teal_variant';
-      kVariantGroup.visible = false;
 
       const steelMat = trackMat(
         new THREE.MeshStandardMaterial({ color: 0x5c666d, roughness: 0.52, metalness: 0.65 })
@@ -942,52 +915,8 @@ export function createBktPilot(
       grilleInst.instanceMatrix.needsUpdate = true;
       kStructGroup.add(grilleInst);
 
-      // Reversible teal/mint variant overlay (V04-S014 / V01-S007, OFF by default, zero vendor signs).
-      const tealMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0d6e84, roughness: 0.78, metalness: 0.04 }));
-      const mintMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2fa170, roughness: 0.8, metalness: 0.02 }));
-      const tealMatrices: THREE.Matrix4[] = [];
-      const mintMatrices: THREE.Matrix4[] = [];
-      for (const lz of K_EAST_WINDOW_LOCAL_Z) {
-        tealMatrices.push(
-          new THREE.Matrix4().compose(new THREE.Vector3(6.055, 3.31, lz), new THREE.Quaternion(), new THREE.Vector3(0.03, 0.9, 3.62))
-        );
-        mintMatrices.push(
-          new THREE.Matrix4().compose(new THREE.Vector3(6.055, 0.82, lz), new THREE.Quaternion(), new THREE.Vector3(0.03, 0.76, 3.62))
-        );
-        for (const dz of [-1.52, 1.52]) {
-          mintMatrices.push(
-            new THREE.Matrix4().compose(new THREE.Vector3(6.055, 2.02, lz + dz), new THREE.Quaternion(), new THREE.Vector3(0.03, 1.66, 0.58))
-          );
-        }
-      }
-      tealMatrices.push(
-        new THREE.Matrix4().compose(new THREE.Vector3(-6.055, 3.31, 0), new THREE.Quaternion(), new THREE.Vector3(0.03, 0.9, 47.6))
-      );
-      mintMatrices.push(
-        new THREE.Matrix4().compose(new THREE.Vector3(-6.055, 1.65, 0), new THREE.Quaternion(), new THREE.Vector3(0.03, 2.42, 47.6))
-      );
-
-      const tealInst = new THREE.InstancedMesh(unitBox, tealMat, tealMatrices.length);
-      tealMatrices.forEach((m, i) => tealInst.setMatrixAt(i, m));
-      tealInst.instanceMatrix.needsUpdate = true;
-      kVariantGroup.add(tealInst);
-
-      const mintInst = new THREE.InstancedMesh(unitBox, mintMat, mintMatrices.length);
-      mintMatrices.forEach((m, i) => mintInst.setMatrixAt(i, m));
-      mintInst.instanceMatrix.needsUpdate = true;
-      kVariantGroup.add(mintInst);
-
-      const cafTex = trackTex(createCafeteriaSignTexture());
-      const cafMat = trackMat(new THREE.MeshStandardMaterial({ map: cafTex, roughness: 0.48, metalness: 0.05 }));
-      const cafSign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.44, 2.4)), cafMat);
-      cafSign.position.set(6.14, 3.28, 6.0);
-      cafSign.name = 'vj_08a_k_cafeteria_sign';
-      kVariantGroup.add(cafSign);
-
       kRoot.add(kStructGroup);
-      kRoot.add(kVariantGroup);
       kStructTris = countMeshTris(kStructGroup);
-      kVariantTris = countMeshTris(kVariantGroup);
     }
 
     // --- 3. BASKETBALL COURT (T, pivot [14, 0, -132.5]; Q2 untouched) ---
@@ -1073,7 +1002,6 @@ export function createBktPilot(
   function applyVisibility() {
     if (r7Group) r7Group.visible = enabled;
     if (kStructGroup) kStructGroup.visible = enabled;
-    if (kVariantGroup) kVariantGroup.visible = enabled && variants.kTealMint;
     if (tStructGroup) tStructGroup.visible = enabled;
     if (tVariantGroup) tVariantGroup.visible = enabled && variants.courtPaintVariant;
     for (const s of materialSwaps) {
@@ -1087,7 +1015,6 @@ export function createBktPilot(
       r7Tris +
       kStructTris +
       tStructTris +
-      (variants.kTealMint ? kVariantTris : 0) +
       (variants.courtPaintVariant ? tVariantTris : 0)
     );
   }
@@ -1097,7 +1024,7 @@ export function createBktPilot(
     setEnabled: (flag: boolean) => {
       if (flag && !built) buildOnce();
       if (!flag) {
-        variants = { kTealMint: false, courtPaintVariant: false };
+        variants = { courtPaintVariant: false };
       }
       enabled = flag;
       applyVisibility();
@@ -1105,11 +1032,10 @@ export function createBktPilot(
     getVariants: () => ({ ...variants }),
     setVariants: (patch: Partial<BktVariantState>) => {
       if (!enabled) {
-        variants = { kTealMint: false, courtPaintVariant: false };
+        variants = { courtPaintVariant: false };
         return { ...variants };
       }
       variants = {
-        kTealMint: patch.kTealMint ?? variants.kTealMint,
         courtPaintVariant: patch.courtPaintVariant ?? variants.courtPaintVariant,
       };
       applyVisibility();
@@ -1129,7 +1055,7 @@ export function createBktPilot(
     },
     getStats: () => {
       const base = r7Tris + kStructTris + tStructTris;
-      const alloc = base + kVariantTris + tVariantTris;
+      const alloc = base + tVariantTris;
       return {
         enabled,
         built,
@@ -1155,11 +1081,11 @@ export function createBktPilot(
     },
     dispose: () => {
       enabled = false;
-      variants = { kTealMint: false, courtPaintVariant: false };
+      variants = { courtPaintVariant: false };
       for (const s of materialSwaps) {
         s.mesh.material = s.original;
       }
-      for (const g of [r7Group, kStructGroup, kVariantGroup, tStructGroup, tVariantGroup]) {
+      for (const g of [r7Group, kStructGroup, tStructGroup, tVariantGroup]) {
         g?.parent?.remove(g);
       }
       walkableSurfaces.length = 0;
