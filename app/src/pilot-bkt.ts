@@ -6,8 +6,8 @@ import { CampusState } from './campus';
  * - Scoped strictly to B Block (`R7`), Canteen (`K`), and Basketball Court (`T`).
  * - Leaves `Q2` (Kabaddi), `G0` (Main Gate), `A` (`R8`), `TREES`, and all protected assets untouched.
  * - Zero external downloads; all signage, mesh, grille, and variant textures are tiny procedural CanvasTextures.
- * - The optional court paint defaults to `false` and stays strictly
- *   isolated/disabled whenever Pilot is OFF (matching Stage 07.1 Fix 2).
+ * - The main scene enables the reviewed bright paint at startup and reset.
+ *   Diagnostics can still compare the older paint without moving the court.
  * - Engineering Workshop frontage sits on R7's lane-facing north wall (world Z ≈ -102.0..-103.6,
  *   centered at world X = -0.25 -> local X = +2.25) matching V01 01:00.7–01:16.5 and V03-S005,
  *   while leaving the original east avenue-facing B BLOCK canopy free of workshop signage or floating rails.
@@ -220,7 +220,7 @@ function createCourtVariantTexture(): THREE.CanvasTexture {
   const padY = 34;
   const cw = w - padX * 2;
   const ch = h - padY * 2;
-  ctx.fillStyle = '#689d8b';
+  ctx.fillStyle = '#719571';
   ctx.fillRect(padX, padY, cw, ch);
 
   const midX = w / 2;
@@ -233,6 +233,12 @@ function createCourtVariantTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#3375b8';
   for (const dir of [1, -1]) {
     const baseY = dir === 1 ? padY : h - padY;
+    ctx.fillStyle = '#356ba6';
+    ctx.beginPath();
+    ctx.arc(midX, baseY + dir * 46, threeR, dir === 1 ? 0 : Math.PI, dir === 1 ? Math.PI : Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(midX - threeR, dir === 1 ? baseY : baseY - 46, threeR * 2, 46);
+    ctx.fillStyle = '#be5948';
     ctx.fillRect(midX - keyW / 2, dir === 1 ? baseY : baseY - keyH, keyW, keyH);
     ctx.beginPath();
     ctx.arc(midX, baseY + dir * keyH, ftR, 0, Math.PI * 2);
@@ -950,10 +956,26 @@ export function createBktPilot(
         new THREE.MeshStandardMaterial({ color: 0x76736d, roughness: 0.88, metalness: 0.02 })
       );
       const copingMatrices: THREE.Matrix4[] = [
-        new THREE.Matrix4().compose(new THREE.Vector3(-8.91, 0.23, 0), new THREE.Quaternion(), new THREE.Vector3(0.18, 0.04, 30.96)),
-        new THREE.Matrix4().compose(new THREE.Vector3(8.91, 0.23, 0), new THREE.Quaternion(), new THREE.Vector3(0.18, 0.04, 30.96)),
-        new THREE.Matrix4().compose(new THREE.Vector3(0, 0.23, -15.41), new THREE.Quaternion(), new THREE.Vector3(17.96, 0.04, 0.18)),
-        new THREE.Matrix4().compose(new THREE.Vector3(0, 0.23, 15.41), new THREE.Quaternion(), new THREE.Vector3(17.96, 0.04, 0.18)),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(-8.91, 0.23, 0),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.18, 0.04, 30.96)
+        ),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(8.91, 0.23, 0),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.18, 0.04, 30.96)
+        ),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(0, 0.23, -15.41),
+          new THREE.Quaternion(),
+          new THREE.Vector3(17.96, 0.04, 0.18)
+        ),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(0, 0.23, 15.41),
+          new THREE.Quaternion(),
+          new THREE.Vector3(17.96, 0.04, 0.18)
+        ),
       ];
       const copingInst = new THREE.InstancedMesh(unitBox, copingMat, copingMatrices.length);
       copingInst.name = 'vj_08a_t_coping';
@@ -962,8 +984,16 @@ export function createBktPilot(
       tStructGroup.add(copingInst);
 
       const stepMatrices: THREE.Matrix4[] = [
-        new THREE.Matrix4().compose(new THREE.Vector3(-8.82, 0.135, 0), new THREE.Quaternion(), new THREE.Vector3(0.36, 0.14, 30.8)),
-        new THREE.Matrix4().compose(new THREE.Vector3(-8.5, 0.228, 0), new THREE.Quaternion(), new THREE.Vector3(0.38, 0.036, 30.4)),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(-8.82, 0.135, 0),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.36, 0.14, 30.8)
+        ),
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(-8.5, 0.228, 0),
+          new THREE.Quaternion(),
+          new THREE.Vector3(0.38, 0.036, 30.4)
+        ),
       ];
       const stepInst = new THREE.InstancedMesh(unitBox, stepMat, stepMatrices.length);
       stepInst.name = 'vj_08a_t_steps';
@@ -972,7 +1002,7 @@ export function createBktPilot(
       tStructGroup.add(stepInst);
       tEdgeTrimPieces = copingMatrices.length + stepMatrices.length;
 
-      // Reversible video-reference court paint overlay (tagged walkable ONLY when visible!).
+      // Surface paint, clear of the existing raised lines.
       const courtTex = trackTex(createCourtVariantTexture());
       const courtMat = trackMat(
         new THREE.MeshStandardMaterial({
@@ -990,8 +1020,28 @@ export function createBktPilot(
       courtMesh.position.set(0, 0.345, 0);
       courtMesh.name = 'vj_08a_t_court_variant';
       tVariantGroup.add(courtMesh);
-      walkableSurfaces.push(courtMesh);
+      // Paint is purely visual. Keep support on the original court surface.
 
+      const braces: THREE.Matrix4[] = [];
+      for (const sign of [-1, 1]) {
+        for (const dx of [-0.23, 0.23]) {
+          braces.push(
+            new THREE.Matrix4()
+              .makeRotationX(sign * 0.47)
+              .scale(new THREE.Vector3(0.105, 0.105, 2.46))
+              .setPosition(dx, 3.06, sign * 13.85)
+          );
+          braces.push(new THREE.Matrix4().makeScale(0.105, 0.19, 2.45).setPosition(dx, 3.58, sign * 13.74));
+        }
+      }
+      const supports = new THREE.InstancedMesh(
+        unitBox,
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xe5b323 })),
+        braces.length
+      );
+      supports.name = 'Yellow basket cantilevers';
+      braces.forEach((m, i) => supports.setMatrixAt(i, m));
+      tStructGroup.add(supports);
       tRoot.add(tStructGroup);
       tRoot.add(tVariantGroup);
       tStructTris = countMeshTris(tStructGroup);
@@ -1086,6 +1136,9 @@ export function createBktPilot(
         s.mesh.material = s.original;
       }
       for (const g of [r7Group, kStructGroup, tStructGroup, tVariantGroup]) {
+        g?.traverse((m) => {
+          if (m instanceof THREE.InstancedMesh) m.dispose();
+        });
         g?.parent?.remove(g);
       }
       walkableSurfaces.length = 0;

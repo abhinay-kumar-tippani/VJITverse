@@ -11,6 +11,7 @@ import {
   applyGateStudyToTargets,
   createEntrancePilot,
   partitionAvenueMeshes,
+  avenueTrees,
 } from '../src/pilot';
 import {
   CampusRegister,
@@ -115,6 +116,23 @@ describe('Stage 07 Entrance Pilot & foliage whole-component checks', () => {
       const hit = trees.find(([lx, lz]) => Math.hypot(lx - p.lx, lz - p.lz) < 0.05);
       expect(hit, `Pilot tree (${p.lx}, ${p.lz}) must match a trunk collider`).toBeTruthy();
     }
+  });
+
+  it('replaces each avenue trunk exactly once without removing low shrubs', async () => {
+    const scene = await parseShippedGlb();
+    const root = scene.children.find((c) => c.userData?.['Map ID'] === 'TREES')!;
+    const avenue = root.children.find((c) => (c.userData?.name || c.name).includes('Avenue'))!;
+    const { stats } = partitionAvenueMeshes(
+      avenue,
+      root.matrixWorld.clone().invert(),
+      avenueTrees,
+      avenueTrees
+    );
+    expect(avenueTrees).toHaveLength(60);
+    expect(stats.removedPerPilotTree).toEqual(Array(60).fill(272));
+    expect(stats.partialComponents).toBe(0);
+    expect(stats.lowVegetationRemoved).toBe(0);
+    expect(stats.keptTris + stats.removedTris).toBe(stats.totalOriginalTris);
   });
 
   it('classifies TREES / Avenue by whole connected component with zero partial splits, floating fragments, or shrub loss', async () => {

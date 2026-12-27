@@ -42,12 +42,21 @@ export function coverPlan(campus: CampusState) {
   const [x, start] = localToWorldXZ(sports, -1.9, -12.11);
   const [, end] = localToWorldXZ(e, 20.6, 17.53);
   if (start <= end) return;
-  const posts: XZ[] = [];
-  for (const z of [start - 1.8, start - 7.2, end + 9.4, end + 5.8]) {
-    if (z <= end || z >= start || Math.abs(z + 330.7) < 1.5 || Math.abs(z + 340.2) < 2.5) continue;
-    for (const side of [-1, 1]) posts.push([x + side * 1.28, z]);
-  }
-  return { x, start, end, posts };
+  // Bend across the lane toward the gap between the two plaza planters.
+  // Interpolate the lateral offset, preserving both endpoint ties.
+  const centre = (z: number) => x + 2.1 * Math.max(0, Math.min(1, (start - z - 7.2) / 8.26, (z - end) / 5.8));
+  const stations = [start - 1.8, start - 7.2, end + 9.4, end + 5.8]
+    .filter((z) => z > end && z < start && Math.abs(z + 330.7) > 1.5 && Math.abs(z + 340.2) > 2.5)
+    .sort((a, b) => b - a);
+  const path: XZ[] = [start, ...stations, end].map((z) => [centre(z), z]);
+  const posts: XZ[] = stations.flatMap(
+    (z) =>
+      [
+        [centre(z) - 1.28, z],
+        [centre(z) + 1.28, z],
+      ] as XZ[]
+  );
+  return { x, start, end, posts, path, centre };
 }
 
 // Subtract a box in root coordinates from the flat-shaded R05 architectural
@@ -115,4 +124,29 @@ export function trimBox(root: THREE.Object3D, names: RegExp, box: THREE.Box3) {
     });
   });
   return () => restore.forEach((fn) => fn());
+}
+
+// The visitor must be inside the side leg, close to the panel and looking
+// down the leg. This prevents activation across the outer wall or turn.
+export function doorInReach(campus: CampusState, pose: { x: number; z: number; yaw: number; pitch: number }) {
+  if (Math.abs(pose.pitch) > 0.78) return;
+  for (const id of ['R8', 'R4'] as const) {
+    const root = campus.rootById.get(id);
+    if (!root) continue;
+    const e = entrances[id];
+    const local = root.worldToLocal(new THREE.Vector3(pose.x, 0, pose.z));
+    const u = id === 'R8' ? e.z - local.z : local.x - e.x;
+    const v = id === 'R8' ? local.x - e.x : local.z - e.z;
+    if (u <= e.half || u >= doorX || Math.abs(v + turnDepth) > sideHalf - 0.22) continue;
+    const [x, z] = localToWorldXZ(
+      root,
+      e.x + (id === 'R8' ? -turnDepth : doorX),
+      e.z - (id === 'R8' ? doorX : turnDepth)
+    );
+    const dx = x - pose.x,
+      dz = z - pose.z,
+      distance = Math.hypot(dx, dz);
+    if (distance <= 2.45 && -Math.sin(pose.yaw) * dx - Math.cos(pose.yaw) * dz > 0.62 * distance)
+      return id === 'R8' ? 'library' : 'auditorium';
+  }
 }

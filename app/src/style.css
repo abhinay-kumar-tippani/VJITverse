@@ -742,3 +742,16 @@ body,
     animation: none !important;
   }
 }
+
+.vj-ui .door-action {
+  position: fixed;
+  bottom: max(17vh, 105px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  padding: 12px 20px;
+  white-space: nowrap;
+  box-shadow: 0 4px 16px #09243655;
+}
+.quick-links { margin: 6px 0 10px; }
+.vj-ui .quick-links .vj-btn { color: var(--vj-selected-accent); }

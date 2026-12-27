@@ -1,3 +1,4 @@
+import { siteProps } from './site-finishes';
 import * as THREE from 'three';
 import { coverPlan, entranceOutline, entrances } from './entrances';
 import { CampusState, localToWorldXZ } from './campus';
@@ -268,6 +269,18 @@ export function buildCollisionWorld(
     });
   }
 
+  for (const [id, name, x, z, w, d] of siteProps(state)) {
+    const root = state.rootById.get(id);
+    if (root)
+      colliders.push(
+        makeBoxCollider(
+          id,
+          name,
+          localToWorldXZ(root, x - w / 2, z - d / 2),
+          localToWorldXZ(root, x + w / 2, z + d / 2)
+        )
+      );
+  }
   for (const [x, z] of coverPlan(state)?.posts ?? []) {
     colliders.push(makeBoxCollider('R6', 'Covered walkway post', [x - 0.13, z - 0.13], [x + 0.13, z + 0.13]));
   }

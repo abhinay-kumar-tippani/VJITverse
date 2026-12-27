@@ -3,7 +3,7 @@ import type { CampusState } from './campus';
 
 // R05 exports each architectural box as six quads with split normals. Read in
 // root space so override translations and yaw also apply to the new reveals.
-function facadeBoxes(root: THREE.Object3D, name: RegExp): THREE.Box3[] {
+export function facadeBoxes(root: THREE.Object3D, name: RegExp): THREE.Box3[] {
   const result: THREE.Box3[] = [];
   root.updateWorldMatrix(true, true);
   const inverse = root.matrixWorld.clone().invert();
@@ -43,10 +43,9 @@ export function createPlazaPilot(campus: CampusState) {
 
   function build() {
     const paint: Record<string, Record<string, number>> = {
-      R5: { Denim: 0x465666, Ivory: 0xe1ae57, Glass: 0x41647a, Grid: 0x29394a },
-      R6: { Denim: 0x536476, Grid: 0x26333a, Glacier: 0x75919d },
+      R5: { Denim: 0x34588a, Ivory: 0xdee1dc, Glass: 0x41647a, Grid: 0x29394a },
+      R6: { Denim: 0x215395, Grid: 0x26333a, Glacier: 0x75919d },
       R4: { Rust: 0xb03e34, Slate: 0xeae9e2, Ivory: 0xfffdf6, Foam: 0xf6f4ea, Shadow: 0x293a48 },
-      PATH: { Asphalt: 0xb95e4a },
     };
     for (const [id, palette] of Object.entries(paint)) {
       const root = campus.rootById.get(id);
@@ -98,16 +97,16 @@ export function createPlazaPilot(campus: CampusState) {
           for (const sign of [-1, 1]) {
             const edge = (sign * (Math.max(s.x, s.z) - 0.09)) / 2;
             piece(
-              0xc28f42,
+              0x747f87,
               c.x + (across ? edge : 0),
               c.y,
               c.z + (across ? 0 : edge),
               across ? 0.09 : 0.47,
               s.y,
-              across ? 0.47 : 0.09,
+              across ? 0.47 : 0.09
             );
           }
-          piece(0xe7b75e, c.x, b.max.y - 0.05, c.z, across ? s.x : 0.47, 0.105, across ? 0.47 : s.z);
+          piece(0x9ba7ac, c.x, b.max.y - 0.05, c.z, across ? s.x : 0.47, 0.105, across ? 0.47 : s.z);
         }
       } else if (id === 'R6') {
         // A removable standing-seam cap clears the existing rooftop enclosure.

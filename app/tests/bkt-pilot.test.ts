@@ -14,6 +14,10 @@ import {
   R7_WORKSHOP_UPPER_SLAB_YS,
   createBktPilot,
 } from '../src/pilot-bkt';
+import { installCampusDetails } from '../src/campus-details';
+import { createPlazaPilot } from '../src/pilot-plaza';
+import { createWingsPilot } from '../src/pilot-wings';
+import { canPlaceOutside } from '../src/scene';
 import { createEntrancePilot } from '../src/pilot';
 import {
   applyAtomicPilotToggle,
@@ -155,6 +159,87 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     rawGlbBuffer = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   });
 
+  it('retains reviewed details, outdoor anchors and ground during eight optional pilot toggles', async () => {
+    const root = await parseShippedGlb();
+    const campus = buildCampusState(root);
+    const scene = new THREE.Scene();
+    scene.add(root);
+    const renderer = {
+      shadowMap: { autoUpdate: true, needsUpdate: false, enabled: false, type: THREE.PCFSoftShadowMap },
+      setPixelRatio() {},
+    } as unknown as THREE.WebGLRenderer;
+    const lighting = createLightingRig(scene, renderer, 'conservative');
+    const details = installCampusDetails(campus);
+    scene.add(details.cover);
+    const roots = campus.rootById;
+    const pilotMeshes = collectPilotGroundMeshes(roots);
+    const bkt = createBktPilot(scene, campus);
+    const wings = createWingsPilot(scene, campus);
+    const plaza = createPlazaPilot(campus);
+    const ground = createGroundSampler(
+      [roots.get('BASE')!, roots.get('PATH')!, ...details.ground],
+      pilotMeshes,
+      () => true,
+      () => [...bkt.getWalkableSurfaces(), ...wings.getWalkableSurfaces()]
+    );
+    const pilot = createEntrancePilot(scene, renderer, lighting, campus, ground);
+    bkt.setEnabled(true);
+    bkt.setVariants({ courtPaintVariant: true });
+    wings.setEnabled(true);
+    plaza.setEnabled(true);
+    scene.updateMatrixWorld(true);
+    const world = () =>
+      buildCollisionWorld(campus, {
+        includeBktPilotColliders: true,
+        includeWingsPilotColliders: true,
+        includePlazaPilotColliders: true,
+      });
+    const count = world().colliders.length;
+    try {
+      const anchors = resolveAnchors(campus, { collisionWorld: world(), sampleGround: ground });
+      expect(anchors).toHaveLength(23);
+      for (const anchor of anchors) {
+        if (anchor.relatedPlaceId) continue;
+        for (const choice of anchor.gateChoices ?? [anchor]) {
+          expect(choice.approachValid, anchor.id).toBe(true);
+          const [x, z] = choice.approachWorldXZ!;
+          expect(canPlaceOutside(world(), ground, x, z, 0, 0), anchor.id).toBe(true);
+        }
+      }
+      const signs = [
+        'K____VJIT__CANTEEN__type',
+        'K____VJIT__CANTEEN__type001',
+        'vj_08a_r7_workshop_sign',
+        'Health doorway',
+        'vj_08a_t_court_variant',
+      ];
+      for (let n = 0; n <= 8; n++) {
+        if (n) pilot.setEnabled(n % 2 === 1);
+        expect(pilot.isEnabled()).toBe(n % 2 === 1);
+        expect(world().colliders).toHaveLength(count);
+        const visible: string[] = [];
+        scene.traverseVisible((o) => visible.push(o.name));
+        for (const name of signs)
+          expect(
+            visible.filter((v) => v === name),
+            name
+          ).toHaveLength(1);
+        expect(visible).not.toContain('K____VJIT___CANTEEN__type');
+        expect(visible).not.toContain('K____Removable_sheet_roof_4');
+        expect(bkt.getVariants().courtPaintVariant).toBe(true);
+        expect(canPlaceOutside(world(), ground, 26.71, -25, 0, 0)).toBe(false);
+      }
+    } finally {
+      pilot.dispose();
+      wings.dispose();
+      plaza.dispose();
+      bkt.dispose();
+      details.dispose();
+    }
+    expect(roots.get('K')!.getObjectByName('K____VJIT___CANTEEN__type')!.visible).toBe(true);
+    expect(scene.getObjectByName('Health doorway')).toBeUndefined();
+  }, 30000);
+
   it('FIX 1: places Engineering Workshop frontage & sign on R7 lane-facing north wall with unobstructed LOS from K–T lane', async () => {
     const sceneRoot = await parseShippedGlb();
     const campus = buildCampusState(sceneRoot);
@@ -237,14 +322,18 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
 
     // Pilot ON: basketball hoop posts & R7 east canopy columns have transform-aware colliders.
     bkt.setEnabled(true);
-    const pilotSample = makeProductionSampler(campus.rootById, () => bkt.isEnabled(), () => bkt.getWalkableSurfaces());
+    const pilotSample = makeProductionSampler(
+      campus.rootById,
+      () => bkt.isEnabled(),
+      () => bkt.getWalkableSurfaces()
+    );
     const pilotWorld = buildCollisionWorld(campus, { includeBktPilotColliders: true });
 
-    // Court center grounding: baseline Pitch (~0.259 m) vs paint variant (~0.345 m)
+    // Court center grounding: both schemes use the original pitch at 0.259 m
     expect(pilotSample(14.0, -132.5)!).toBeGreaterThan(0.24);
     expect(pilotSample(14.0, -132.5)!).toBeLessThan(0.31);
     bkt.setVariants({ courtPaintVariant: true });
-    expect(pilotSample(14.0, -132.5)!).toBeCloseTo(0.345, 2);
+    expect(pilotSample(14.0, -132.5)!).toBeCloseTo(0.259, 2);
     bkt.setVariants({ courtPaintVariant: false });
 
     // Non-walkable high hoop geometry/backboards are never returned as walkable ground (<= 0.72 m cap)
@@ -523,7 +612,7 @@ describe('Stage 08a.1 (08-BKT) — Review Corrections', () => {
     expect(prodSample(14.0, -132.5)!).toBeGreaterThan(0.24);
     expect(prodSample(14.0, -132.5)!).toBeLessThan(0.31);
     bkt.setVariants({ courtPaintVariant: true });
-    expect(prodSample(14.0, -132.5)!).toBeCloseTo(0.345, 2);
+    expect(prodSample(14.0, -132.5)!).toBeCloseTo(0.259, 2);
     bkt.setVariants({ courtPaintVariant: false });
 
     // 3. Visible workshop stair flight, illuminated landing window (viewer's LEFT / +X), and brown door (viewer's RIGHT / -X).

@@ -8,27 +8,31 @@ import {
   PlaceGroup,
   SearchablePlace,
   scorePlaceMatch,
+  normalizeSearchText,
 } from './places';
 import { CampusSceneApp } from './scene';
-import type { StudyId } from './studies';
-import { coverPlan, entrances } from './entrances';
+import { roomKeys, recordedRooms, isRecorded, type ViewId } from './recorded-rooms';
+import { coverPlan, doorInReach, entrances } from './entrances';
 import { localToWorldXZ } from './campus';
 
-const placePreviews: Record<string, [StudyId, string][]> = {
+const placePreviews: Record<string, [ViewId, string][]> = {
   R8: [
     ['library', 'Library'],
     ['passage', 'Courtyard'],
+    ['exam', 'Examination Section'],
   ],
   R7: [
     ['workshop', 'B-401'],
     ['b402', 'B-402'],
     ['b001', 'B-001'],
+    ['landing', 'Engineering Workshop'],
   ],
   R4: [
     ['auditorium', 'Auditorium'],
     ['classroom', 'Classroom'],
     ['seating', 'Palm seating'],
     ['tree', 'Tree bed'],
+    ['stairs', 'Stairs and lift'],
   ],
   C: [
     ['cLab', 'Lab'],
@@ -37,8 +41,33 @@ const placePreviews: Record<string, [StudyId, string][]> = {
   P: [['admin', 'Administration']],
   R5: [['palms', 'Palm court']],
   K: [['canteen', 'Dining hall']],
-  R6: [['sports', 'Sports hall']],
+  R6: [
+    ['sports', 'Sports hall'],
+    ['recreation', 'Upper recreation hall'],
+  ],
 };
+
+for (const key of roomKeys) {
+  const [host, title] = recordedRooms[key];
+  placePreviews[host].push([key, title]);
+}
+
+const viewAliases: Partial<Record<ViewId, string>> = {
+  b001: 'U2',
+  cLab: 'U1 C Block lab',
+  library: 'Reference Section',
+  b201: 'B201A B201B B201 A B201 B',
+  e101: 'ECE Library',
+  landing: 'Workshop landing',
+  workshop: 'Drafting room',
+  b402: 'Drafting room',
+};
+function matchesView(id: ViewId, title: string, q: string) {
+  const term = normalizeSearchText(q);
+  if (!term) return false;
+  const label = isRecorded(id) ? recordedRooms[id][2] : '';
+  return normalizeSearchText([title, label, viewAliases[id]].join(' ')).includes(term);
+}
 
 export type ActivePanel =
   | 'none'
@@ -61,6 +90,7 @@ export interface UIController {
   updateFps: (fps: number | null, stateLabel?: string) => void;
   setPointerLocked: (locked: boolean) => void;
   onWalkInput: () => void;
+  updateDoor: () => void;
   getSelectedId: () => string | null;
   getActivePanel: () => ActivePanel;
   visitAnchor: (id: string, gate?: 'boys' | 'girls') => { ok: boolean; reason?: string };
@@ -401,8 +431,8 @@ export function createUI(root: HTMLElement): UIController {
               <input id="chk-study-depth" type="checkbox" disabled aria-label="Unsurveyed study trial: extend left canopy front edge 1.30 metres" />
             </label>
             <label class="settings-row">
-              <span>Court video paint (08-BKT)</span>
-              <input id="chk-variant-t-paint" type="checkbox" disabled aria-label="Reversible basketball court blue-key video paint variant" />
+              <span>Compare older court paint</span>
+              <input id="chk-variant-t-paint" type="checkbox" disabled aria-label="Compare historical basketball court paint" />
             </label>
             <label class="settings-row">
               <span>Show colliders</span>
@@ -549,6 +579,45 @@ export function createUI(root: HTMLElement): UIController {
   const morePilot = el<HTMLButtonElement>('more-pilot');
   const moreStudies = el<HTMLButtonElement>('more-studies');
   let preview: HTMLDialogElement | undefined;
+  let openingPreview = false;
+  const doorButton = document.createElement('button');
+  doorButton.className = 'vj-btn door-action';
+  doorButton.dataset.primary = '';
+  doorButton.hidden = true;
+  doorButton.setAttribute('aria-haspopup', 'dialog');
+  root.append(doorButton);
+  let nearDoor: 'library' | 'auditorium' | undefined;
+  function updateDoor() {
+    if (preview || openingPreview) return;
+    const next =
+      entered && app && app.getMode() === 'walk' && activePanel === 'none'
+        ? doorInReach(app.campus, app.walk.getPose())
+        : undefined;
+    if (nearDoor === next) return;
+    nearDoor = next;
+    doorButton.hidden = !next;
+    if (next)
+      doorButton.textContent =
+        (next === 'library' ? 'Preview library' : 'Preview auditorium') + (isCoarsePointer ? '' : '  ·  F');
+  }
+  doorButton.onclick = () => {
+    updateDoor();
+    if (nearDoor && !preview) void showPreview(doorButton, nearDoor);
+  };
+  window.addEventListener('keydown', (event) => {
+    if (
+      event.code === 'KeyF' &&
+      !event.repeat &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !doorButton.hidden &&
+      !preview
+    ) {
+      event.preventDefault();
+      doorButton.click();
+    }
+  });
   const moreSettings = el<HTMLButtonElement>('more-settings');
   const morePresetLabel = el('more-preset-label');
   const moreSpeed = el<HTMLButtonElement>('more-speed');
@@ -883,9 +952,31 @@ export function createUI(root: HTMLElement): UIController {
     btn.appendChild(code);
     btn.addEventListener('click', onClick);
     li.appendChild(btn);
+    if (activePanel !== 'cluster') appendMatches(li, item, searchQuery);
     return li;
   }
 
+  function previewLink(id: ViewId, title: string, quick = false) {
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'vj-btn';
+    link.textContent = (quick ? 'Preview · ' : '') + title;
+    if (isRecorded(id)) link.title = recordedRooms[id][2] + ' · Filmed sign';
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', () => void showPreview(link, id));
+    return link;
+  }
+  function appendMatches(li: HTMLElement, item: DirectoryItem, q: string) {
+    if (!q.trim() || item.isOverrideRenamed) return;
+    const strip = document.createElement('div');
+    strip.className = 'preview-links quick-links';
+    for (const [id, title] of placePreviews[item.id] ?? []) {
+      if (!matchesView(id, title, q)) continue;
+      if (app) strip.append(previewLink(id, title, true));
+      else strip.textContent = title;
+    }
+    if (strip.childNodes.length) li.appendChild(strip);
+  }
   function renderEntryDirectory() {
     ensureFallbackRegisterLoaded();
     const items = getDirectoryItems();
@@ -934,6 +1025,7 @@ export function createUI(root: HTMLElement): UIController {
       card.appendChild(col);
       card.appendChild(idTag);
       li.appendChild(card);
+      appendMatches(li, item, q);
       entryDirList.appendChild(li);
     }
   }
@@ -1029,6 +1121,7 @@ export function createUI(root: HTMLElement): UIController {
       app.walk.setEnabled(walkActive);
     }
     if (!walkActive) forceResetStick();
+    updateDoor();
     touchStick.classList.toggle('visible', walkActive && isCoarsePointer);
     tapPad.classList.toggle('hidden', !(walkActive && tapPadEnabled));
     hudHint.classList.toggle('hidden', !walkActive || window.innerWidth <= 640);
@@ -1171,13 +1264,9 @@ export function createUI(root: HTMLElement): UIController {
     const choices = item.isOverrideRenamed ? [] : (placePreviews[item.id] ?? []);
     infoPreviews.hidden = !app || !choices.length;
     for (const [id, title] of choices) {
-      const link = document.createElement('button');
-      link.type = 'button';
-      link.className = 'vj-btn';
-      link.textContent = title;
-      link.setAttribute('aria-haspopup', 'dialog');
-      link.addEventListener('click', () => void showPreview(link, id));
-      previewLinks.append(link);
+      const link = previewLink(id, title);
+      if (matchesView(id, title, searchQuery)) previewLinks.prepend(link);
+      else previewLinks.append(link);
     }
     infoSummary.hidden = !showSummary;
     infoSummary.textContent = showSummary ? item.summary : '';
@@ -1810,10 +1899,12 @@ export function createUI(root: HTMLElement): UIController {
     focusElement(helpTitle);
   });
   morePilot.addEventListener('click', () => setPilotEnabled(!app?.isPilotEnabled()));
-  let openingPreview = false;
-  async function showPreview(trigger: HTMLButtonElement, initial?: StudyId) {
+  async function showPreview(trigger: HTMLButtonElement, initial?: ViewId) {
     if (!app || preview || openingPreview) return;
     const source = activePanel;
+    const atDoor = trigger === doorButton;
+    const pose = atDoor ? app.walk.getPose() : undefined;
+    if (atDoor) app.walk.setEnabled(false);
     openingPreview = true;
     trigger.disabled = true;
     try {
@@ -1823,7 +1914,12 @@ export function createUI(root: HTMLElement): UIController {
         root,
         () => {
           preview = undefined;
-          if (source === 'details') {
+          if (atDoor && pose && app) {
+            app.walk.setPose(pose.x, pose.z, pose.yaw, pose.pitch);
+            app.renderNow();
+            syncControlsState();
+            focusElement(doorButton);
+          } else if (source !== 'more') {
             focusElement(trigger);
           } else {
             setPanel('none');
@@ -1837,6 +1933,7 @@ export function createUI(root: HTMLElement): UIController {
     } finally {
       openingPreview = false;
       trigger.disabled = false;
+      if (atDoor && !preview) syncControlsState();
     }
   }
   moreStudies.addEventListener('click', () => void showPreview(moreStudies));
@@ -1908,7 +2005,7 @@ export function createUI(root: HTMLElement): UIController {
     chkStudyBooth.checked = pilotOn && state.boothForward;
     chkStudyRise.checked = pilotOn && state.leftRise;
     chkStudyDepth.checked = pilotOn && state.leftDepth;
-    chkVariantTPaint.checked = pilotOn && bktState.courtPaintVariant;
+    chkVariantTPaint.checked = pilotOn && !bktState.courtPaintVariant;
     if (app && activePanel === 'settings') {
       const stats = app.getPerfStats();
       drawsReadout.textContent = `${stats.calls} calls`;
@@ -1959,7 +2056,7 @@ export function createUI(root: HTMLElement): UIController {
       return;
     }
     app.setBktVariants({
-      courtPaintVariant: chkVariantTPaint.checked,
+      courtPaintVariant: !chkVariantTPaint.checked,
     });
     syncGateStudyUi();
   }
@@ -2210,6 +2307,7 @@ export function createUI(root: HTMLElement): UIController {
         ? 'Mouse look active · Press Esc to release · WASD / Arrows to walk'
         : 'WASD / Arrows: walk · Q/E or drag: look · More → Help for options';
     },
+    updateDoor,
     onWalkInput: () => {
       if (previewBannerActive) {
         clearArrivalCue();

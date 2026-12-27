@@ -145,3 +145,15 @@
     display: none;
   }
 }
+.study-viewer .related-view {
+  position:absolute;
+  right:var(--vj-safe-right);
+  top:10px;
+  width:min(250px,55%);
+  background:#132e40eb;
+  color:white;
+}
+@media(max-width:640px) {
+  .study-badge:has(+ .related-view:not([hidden])) {display:none;}
+  .study-viewer .related-view {width: min(76%,280px);}
+}
