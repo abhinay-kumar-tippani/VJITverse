@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCampusDaylight } from './art/campus-v1';
 import { installCampusDetails } from './campus-details';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
@@ -80,6 +81,9 @@ export interface CampusSceneApp {
   panOverview: (dxPx: number, dyPx: number) => void;
   focusOverviewWorldXZ: (wx: number, wz: number, targetZoom?: number) => void;
   setDebugColliders: (visible: boolean) => void;
+  setArrivalEnabled: (value: boolean) => void;
+  isArrivalEnabled: () => boolean;
+  getDaylightStats: () => ReturnType<ReturnType<typeof createCampusDaylight>['getStats']> | null;
   setQualityPreset: (preset: QualityPreset) => void;
   setPilotEnabled: (enabled: boolean) => void;
   isPilotEnabled: () => boolean;
@@ -468,6 +472,7 @@ export async function createCampusSceneApp(
   );
   const overview = createOverviewController();
 
+  let arrival: ReturnType<typeof createCampusDaylight> | undefined;
   let mode: ViewMode = 'walk';
   let needsWalkRender = true;
   let needsOverviewRender = true;
@@ -527,6 +532,7 @@ export async function createCampusSceneApp(
   };
   const onContextLost = (e: Event) => {
     e.preventDefault();
+    arrival?.suspend(true);
     contextLost = true;
     preparedModes.clear();
     callbacks.onContextLost?.();
@@ -555,6 +561,12 @@ export async function createCampusSceneApp(
 
   function renderNow() {
     if (disposed || contextLost) return;
+    if (mode === 'walk') {
+      const p = walk.getPose();
+      arrival?.sync(true, p.x, p.z);
+    } else {
+      arrival?.sync(false);
+    }
     const t0 = performance.now();
     if (mode === 'walk') {
       renderer.render(scene, walkCamera);
@@ -653,6 +665,7 @@ export async function createCampusSceneApp(
     getMode: () => mode,
     setMode: (next: ViewMode) => {
       if (mode === next) return;
+      arrival?.suspend();
       mode = next;
       lastIdleReported = false;
       if (mode === 'overview') {
@@ -714,7 +727,17 @@ export async function createCampusSceneApp(
       needsOverviewRender = true;
       renderNow();
     },
+    setArrivalEnabled: (value: boolean) => {
+      if (value) arrival ??= createCampusDaylight(scene, renderer, campus, lighting, sampleGround);
+      arrival?.set(value);
+      needsWalkRender = true;
+      needsOverviewRender = true;
+      renderNow();
+    },
+    isArrivalEnabled: () => arrival?.isEnabled() ?? false,
+    getDaylightStats: () => arrival?.getStats() ?? null,
     setQualityPreset: (preset: QualityPreset) => {
+      arrival?.suspend();
       const prevRatio = renderer.getPixelRatio();
       lighting.setPreset(renderer, preset);
       if (Math.abs(renderer.getPixelRatio() - prevRatio) > 0.001) {
@@ -730,6 +753,7 @@ export async function createCampusSceneApp(
       renderNow();
     },
     setPilotEnabled: (enabled: boolean) => {
+      arrival?.suspend(true);
       const ok = pilot.setEnabled(enabled);
       // An explicit historical paint comparison ends with the pilot.
       if (ok && !enabled) bktPilot.setVariants({ courtPaintVariant: true });
@@ -760,6 +784,7 @@ export async function createCampusSceneApp(
     },
     isPilotEnabled: () => pilot.isEnabled(),
     setGateStudy: (patch: Partial<GateStudyState>) => {
+      arrival?.suspend(true);
       const next = pilot.setGateStudy(patch);
       needsWalkRender = true;
       needsOverviewRender = true;
@@ -784,6 +809,7 @@ export async function createCampusSceneApp(
     getBktStats: () => bktPilot.getStats(),
     getWingsStats: () => wingsPilot.getStats(),
     applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
+      arrival?.suspend(true);
       applyCampusOverrides(campus, raw);
       details.refreshCover();
       rebuildCollisionAndDebug();
@@ -882,6 +908,7 @@ export async function createCampusSceneApp(
       window.removeEventListener('resize', onResize);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
+      arrival?.dispose();
       plazaPilot.dispose();
       wingsPilot.dispose();
       bktPilot.dispose();

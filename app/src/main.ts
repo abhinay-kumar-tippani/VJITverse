@@ -56,6 +56,8 @@ declare global {
       getBktVariants: () => BktVariantState | null;
       getBktStats: () => BktPilotStats | null;
       getWingsStats: () => WingsPilotStats | null;
+      setDaylight: (enabled: boolean) => void;
+      getDaylightStats: () => ReturnType<CampusSceneApp['getDaylightStats']>;
     };
   }
 }
@@ -178,6 +180,8 @@ async function boot() {
       getBktVariants: () => (activeApp ? activeApp.getBktVariants() : null),
       getBktStats: () => (activeApp ? activeApp.getBktStats() : null),
       getWingsStats: () => (activeApp ? activeApp.getWingsStats() : null),
+      setDaylight: (enabled) => ui.setDaylightEnabled(enabled),
+      getDaylightStats: () => (activeApp ? activeApp.getDaylightStats() : null),
     };
   } catch (err) {
     const rawMsg =

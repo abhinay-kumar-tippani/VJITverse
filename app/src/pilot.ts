@@ -816,7 +816,7 @@ function buildPilotTreesGroup(
 }
 
 /** Build subtle radial contact-shade decals under G0 piers/columns and first avenue trunks. */
-function buildContactShadeGroup(
+export function buildContactShadeGroup(
   campus: CampusState,
   sampleGround: GroundSampler
 ): { group: THREE.Group; count: number; texture: THREE.CanvasTexture } {

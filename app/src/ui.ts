@@ -98,6 +98,7 @@ export interface UIController {
   setMode: (mode: 'walk' | 'overview') => void;
   focusMapPlace: (id: string, zoom?: number) => boolean;
   setPilotEnabled: (enabled: boolean) => void;
+  setDaylightEnabled: (enabled: boolean) => void;
   syncGateStudyUi: () => void;
 }
 
@@ -359,6 +360,7 @@ export function createUI(root: HTMLElement): UIController {
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
         <button id="more-help" class="vj-row" type="button"><span>Help &amp; controls</span><span class="vj-meta">Open</span></button>
         <button id="more-settings" class="vj-row" type="button"><span>Graphics &amp; diagnostics</span><span class="vj-meta" id="more-preset-label">Performance</span></button>
+        <button id="more-daylight" class="vj-row" type="button" aria-pressed="true"><span>Daylight visuals</span><span class="vj-meta">On</span></button>
         <button id="more-pilot" class="vj-row" type="button" aria-pressed="false"><span>Campus pilot</span><span class="vj-meta">Off</span></button>
         <button id="more-studies" class="vj-row" type="button" aria-haspopup="dialog"><span>Space previews</span><span class="vj-meta">Open</span></button>
         <button id="more-speed" class="vj-row" type="button" aria-pressed="false"><span>Slow inspection speed</span><span class="vj-meta" id="more-speed-label">Fast (9 m/s)</span></button>
@@ -387,26 +389,42 @@ export function createUI(root: HTMLElement): UIController {
         <button id="settings-close" class="vj-btn" type="button">Close</button>
       </div>
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="preset-list" role="radiogroup" aria-label="Visual style">
+          <label class="preset-option">
+            <input type="radio" name="vj-style" value="daylight" checked />
+            <span class="preset-option-text">
+              <strong>Enhanced daylight</strong>
+              <span class="vj-meta">Realistic sky, materials, trees &amp; reflections (default)</span>
+            </span>
+          </label>
+          <label class="preset-option">
+            <input type="radio" name="vj-style" value="classic" />
+            <span class="preset-option-text">
+              <strong>Classic R05</strong>
+              <span class="vj-meta">Original miniature styling for comparison</span>
+            </span>
+          </label>
+        </div>
         <div class="preset-list" role="radiogroup" aria-label="Graphics quality preset">
           <label class="preset-option">
             <input type="radio" name="vj-preset" value="conservative" checked />
             <span class="preset-option-text">
               <strong>Performance</strong>
-              <span class="vj-meta">Fastest · Best battery · 1× resolution</span>
+              <span id="perf-note" class="vj-meta">Fastest · 1× resolution · Lightweight shadows</span>
             </span>
           </label>
           <label class="preset-option">
             <input type="radio" name="vj-preset" value="balanced" />
             <span class="preset-option-text">
               <strong>Balanced</strong>
-              <span class="vj-meta">Sharper up to 1.5× · No sun shadows</span>
+              <span id="balanced-note" class="vj-meta">Sharper up to 1.5× · Fixed daylight shadows</span>
             </span>
           </label>
           <label class="preset-option">
             <input type="radio" name="vj-preset" value="shadows" />
             <span class="preset-option-text">
               <strong>Detailed shadows</strong>
-              <span class="vj-meta">Heaviest · Sun shadows &amp; 1.5× resolution</span>
+              <span class="vj-meta">Sharpest · 2048 px shadows &amp; 1.5× resolution</span>
             </span>
           </label>
         </div>
@@ -576,6 +594,7 @@ export function createUI(root: HTMLElement): UIController {
   const moreTitle = el('more-title');
   const moreClose = el<HTMLButtonElement>('more-close');
   const moreHelp = el<HTMLButtonElement>('more-help');
+  const moreDaylight = el<HTMLButtonElement>('more-daylight');
   const morePilot = el<HTMLButtonElement>('more-pilot');
   const moreStudies = el<HTMLButtonElement>('more-studies');
   let preview: HTMLDialogElement | undefined;
@@ -1901,6 +1920,46 @@ export function createUI(root: HTMLElement): UIController {
     setPanel('help');
     focusElement(helpTitle);
   });
+  const VISUAL_STYLE_KEY = 'vjitverse.visualStyle.v1';
+  function readSavedVisualStyle(): 'daylight' | 'classic' {
+    try {
+      const v = window.localStorage.getItem(VISUAL_STYLE_KEY);
+      if (v === 'classic' || v === 'daylight') return v;
+    } catch {}
+    return 'daylight';
+  }
+  function saveVisualStyle(style: 'daylight' | 'classic') {
+    try {
+      window.localStorage.setItem(VISUAL_STYLE_KEY, style);
+    } catch {}
+  }
+  function clearSavedVisualStyle() {
+    try {
+      window.localStorage.removeItem(VISUAL_STYLE_KEY);
+    } catch {}
+  }
+  function setDaylight(on: boolean, persist = true) {
+    app?.setArrivalEnabled(on);
+    const active = app ? !!app.isArrivalEnabled() : on;
+    el('perf-note').textContent = active
+      ? 'Fastest · 1× resolution · Lightweight fixed shadows'
+      : 'Fastest · Best battery · 1× resolution';
+    el('balanced-note').textContent = active
+      ? 'Sharper up to 1.5× · Fixed daylight shadows'
+      : 'Sharper up to 1.5× · No sun shadows';
+    moreDaylight.setAttribute('aria-pressed', String(active));
+    moreDaylight.querySelector('.vj-meta')!.textContent = active ? 'On' : 'Off';
+    root.querySelectorAll<HTMLInputElement>('input[name="vj-style"]').forEach((r) => {
+      r.checked = r.value === (active ? 'daylight' : 'classic');
+    });
+    if (persist) saveVisualStyle(active ? 'daylight' : 'classic');
+  }
+  moreDaylight.addEventListener('click', () => setDaylight(!app?.isArrivalEnabled(), true));
+  root.querySelectorAll<HTMLInputElement>('input[name="vj-style"]').forEach((radio) => {
+    radio.addEventListener('change', () => {
+      if (radio.checked) setDaylight(radio.value === 'daylight', true);
+    });
+  });
   morePilot.addEventListener('click', () => setPilotEnabled(!app?.isPilotEnabled()));
   async function showPreview(trigger: HTMLButtonElement, initial?: ViewId) {
     if (!app || preview || openingPreview) return;
@@ -2035,8 +2094,10 @@ export function createUI(root: HTMLElement): UIController {
   }
 
   btnResetSettings.addEventListener('click', () => {
+    clearSavedVisualStyle();
     clearSavedPreset();
     applyQualityPreset('conservative', false);
+    setDaylight(true, false);
     setPilotEnabled(false);
     syncGateStudyUi();
     chkColliders.checked = false;
@@ -2047,7 +2108,7 @@ export function createUI(root: HTMLElement): UIController {
     app?.walk.setSpeedMode('fast');
     moreSpeed.setAttribute('aria-pressed', 'false');
     moreSpeedLabel.textContent = 'Fast (9 m/s)';
-    announce('Saved settings reset to Performance defaults.');
+    announce('Saved settings reset to Enhanced daylight and Performance defaults.');
   });
 
   chkPilot.addEventListener('change', () => {
@@ -2265,11 +2326,21 @@ export function createUI(root: HTMLElement): UIController {
       if (savedPreset !== 'conservative') {
         nextApp.setQualityPreset(savedPreset);
       }
-      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('pilot') === '1') {
+      const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+      if (params.get('pilot') === '1') {
         setPilotEnabled(true);
       } else {
         syncGateStudyUi();
       }
+      // Default fresh visits to Enhanced daylight across the campus; honour saved choice or URL override.
+      const savedStyle = readSavedVisualStyle();
+      const useDaylight =
+        params.get('classic') === '1'
+          ? false
+          : params.get('daylight') === '1'
+            ? true
+            : savedStyle !== 'classic';
+      setDaylight(useDaylight, false);
       anchors = resolveAnchors(nextApp.campus, {
         collisionWorld: nextApp.collisionWorld,
         sampleGround: nextApp.sampleGround,
@@ -2330,6 +2401,7 @@ export function createUI(root: HTMLElement): UIController {
     setMode,
     focusMapPlace,
     setPilotEnabled,
+    setDaylightEnabled: (on: boolean) => setDaylight(on, true),
     syncGateStudyUi,
   };
 }
