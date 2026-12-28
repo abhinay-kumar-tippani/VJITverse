@@ -8,6 +8,7 @@ import {
   CampusState,
   applyCampusOverrides,
   indexCampusRoots,
+  localToWorldXZ,
 } from './campus';
 import {
   CollisionWorld,
@@ -472,6 +473,10 @@ export async function createCampusSceneApp(
   );
   const overview = createOverviewController();
 
+  const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const arrivalStudyFlag = urlParams.get('arrivalStudy') === '1';
+  const framingTrialFlag = urlParams.get('framingTrial') === '1';
+  const isDesktopFramingTrial = framingTrialFlag && window.innerWidth > window.innerHeight;
   let arrival: ReturnType<typeof createCampusDaylight> | undefined;
   let mode: ViewMode = 'walk';
   let needsWalkRender = true;
@@ -501,7 +506,21 @@ export async function createCampusSceneApp(
   );
   walkRef = walk;
 
-  const spawn = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+  if (isDesktopFramingTrial) {
+    walk.setBaseFov(74);
+  }
+  function resolveTrialOrDefaultSpawn() {
+    const base = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+    const g0 = campus.rootById.get('G0');
+    if (isDesktopFramingTrial && g0) {
+      const [tx, tz] = localToWorldXZ(g0, 0, 8.45);
+      if (isPositionWalkable(collisionWorld, tx, tz, sampleGround)) {
+        return { ...base, x: tx, z: tz, yaw: 0, pitch: 0.2, valid: true };
+      }
+    }
+    return base;
+  }
+  const spawn = resolveTrialOrDefaultSpawn();
   if (spawn.valid) {
     walk.setPose(spawn.x, spawn.z, spawn.yaw, spawn.pitch);
   } else {
@@ -728,7 +747,10 @@ export async function createCampusSceneApp(
       renderNow();
     },
     setArrivalEnabled: (value: boolean) => {
-      if (value) arrival ??= createCampusDaylight(scene, renderer, campus, lighting, sampleGround);
+      if (value)
+        arrival ??= createCampusDaylight(scene, renderer, campus, lighting, sampleGround, {
+          arrivalStudy: arrivalStudyFlag,
+        });
       arrival?.set(value);
       needsWalkRender = true;
       needsOverviewRender = true;
@@ -849,7 +871,7 @@ export async function createCampusSceneApp(
       };
     },
     resetToG0: (): PoseActionResult => {
-      const sp = resolveSpawnPose(campus, { collisionWorld, sampleGround });
+      const sp = resolveTrialOrDefaultSpawn();
       if (!sp.valid) {
         return {
           ok: false,

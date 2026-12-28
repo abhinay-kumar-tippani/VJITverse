@@ -8,6 +8,7 @@ import { distantInstances, planting } from '../arrival-v1/planting';
 import { project } from '../arrival-v1/surfaces';
 import { buildCampusFoliage } from './foliage';
 import { campusFinishFor, campusGlassKind, createCampusMaterials } from './materials';
+import { STUDY_ARRIVAL_SHADOW, createArrivalStudy07 } from '../arrival-study-07';
 
 /**
  * Zone-snapped static shadow anchors across the entire campus.
@@ -96,6 +97,7 @@ export function createCampusDaylight(
   campus: CampusState,
   rig: LightingRig,
   sampleGround: GroundSampler,
+  opts?: { arrivalStudy?: boolean },
 ) {
   const { sun, hemi, fill } = rig;
   let enabled = false;
@@ -104,6 +106,8 @@ export function createCampusDaylight(
   let contactCache: ReturnType<typeof buildContactShadeGroup> | null = null;
   let currentZoneId = 'arrival';
   let currentZonePreset = '';
+  const arrivalStudyEnabled = opts?.arrivalStudy === true;
+  let study07: ReturnType<typeof createArrivalStudy07> | null = null;
   const undo: Array<() => void> = [];
   const copies = new Map<T.Mesh, T.BufferGeometry>();
   const distant = new Map<T.InstancedMesh, T.InstancedBufferAttribute>();
@@ -176,16 +180,24 @@ export function createCampusDaylight(
   function applyZoneShadow(zone: (typeof SHADOW_ZONES)[number], preset: string) {
     currentZoneId = zone.id;
     currentZonePreset = preset;
-    const s = preset === 'shadows' ? shadowFine : preset === 'balanced' ? shadowBal : shadowPerf;
+    const z = arrivalStudyEnabled && zone.id === 'arrival' ? STUDY_ARRIVAL_SHADOW : zone;
+    const s =
+      arrivalStudyEnabled && zone.id === 'arrival' && study07
+        ? study07.arrivalShadow
+        : preset === 'shadows'
+          ? shadowFine
+          : preset === 'balanced'
+            ? shadowBal
+            : shadowPerf;
     Object.assign(s.camera, {
-      left: -zone.half,
-      right: zone.half,
-      top: zone.half,
-      bottom: -zone.half,
+      left: -z.half,
+      right: z.half,
+      top: z.half,
+      bottom: -z.half,
     });
     s.camera.updateProjectionMatrix();
-    sun.target.position.set(zone.cx, 0, zone.cz);
-    sun.position.set(zone.cx + SUN_OFFSET.x, SUN_OFFSET.y, zone.cz + SUN_OFFSET.z);
+    sun.target.position.set(z.cx, 0, z.cz);
+    sun.position.set(z.cx + SUN_OFFSET.x, SUN_OFFSET.y, z.cz + SUN_OFFSET.z);
     sun.target.updateMatrixWorld(true);
     sun.updateMatrixWorld(true);
     if (sun.shadow !== s) sun.shadow = s;
@@ -309,6 +321,12 @@ export function createCampusDaylight(
     attach(r8Root, windows);
     attach(r8Root, mullions);
 
+    if (arrivalStudyEnabled) {
+      study07 ??= createArrivalStudy07(scene, renderer, campus, rig, palette.surface('bark').material, sampleGround);
+      study07.apply();
+      if (currentZoneId === 'arrival') applyZoneShadow(SHADOW_ZONES[0], preset);
+    }
+
     if (probesReady) return;
     glassMeshes.forEach((m) => {
       m.visible = false;
@@ -346,6 +364,7 @@ export function createCampusDaylight(
 
   function suspend(invalidate = false) {
     if (invalidate) probesReady = false;
+    study07?.suspend(invalidate);
     if (!active) {
       if (invalidate) disposeContactCache();
       return;
@@ -381,6 +400,8 @@ export function createCampusDaylight(
 
   function dispose() {
     suspend();
+    study07?.dispose();
+    study07 = null;
     disposeContactCache();
     palette.dispose();
     copies.forEach((g) => g.dispose());
@@ -415,6 +436,7 @@ export function createCampusDaylight(
       enabled,
       active,
       zone: currentZoneId,
+      arrivalStudy: study07?.isActive() ?? false,
       campusBroadleafTrees: campusFoliage.treeCount,
       swappedMeshes: copies.size,
       materialCache: palette.tiles.size + palette.tinted.size,

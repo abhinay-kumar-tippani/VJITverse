@@ -28,6 +28,8 @@ export interface WalkController {
   lookPitch: (deltaPitchRad: number) => void;
   setPreviewFov: (fovDeg: number | null) => void;
   getPreviewFov: () => number | null;
+  setBaseFov: (fovDeg: number) => void;
+  getBaseFov: () => number;
   releasePointerLock: () => void;
   isPointerLocked: () => boolean;
   update: (dt: number) => boolean;
@@ -77,6 +79,7 @@ export function createWalkController(
   let lastPointerY = 0;
   let dragPointerId: number | null = null;
   let previewFov: number | null = null;
+  let baseFov = WALK_FOV_DEG;
   let speedMode: SpeedMode = 'fast';
 
   const keys = new Set<string>();
@@ -94,7 +97,7 @@ export function createWalkController(
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 
   function applyFov() {
-    const desired = previewFov ?? WALK_FOV_DEG;
+    const desired = previewFov ?? baseFov;
     if (Math.abs(camera.fov - desired) > 0.01) {
       camera.fov = desired;
       camera.updateProjectionMatrix();
@@ -340,6 +343,13 @@ export function createWalkController(
       onCameraChange?.();
     },
     getPreviewFov: () => previewFov,
+    setBaseFov: (fovDeg: number) => {
+      if (!Number.isFinite(fovDeg) || fovDeg < 30 || fovDeg > 115) return;
+      baseFov = fovDeg;
+      applyFov();
+      onCameraChange?.();
+    },
+    getBaseFov: () => baseFov,
     releasePointerLock: () => {
       if (document.pointerLockElement === canvas) {
         document.exitPointerLock?.();
