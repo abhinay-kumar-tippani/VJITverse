@@ -86,7 +86,7 @@ export function createCampusMaterials(
     return { size: base.size, material: mat };
   }
 
-  const glassGate = makeGlass(gateProbeTarget, 0xd8ecfa, 0x1a282e, 0.92);
+  const glassGate = makeGlass(gateProbeTarget, 0x90acb4, 0x081922, 0.62);
   const glassAcademic = makeGlass(campusProbeTarget, 0xd5e8f8, 0x18252c, 0.94);
   // Distinct cool cerulean-teal architectural tint matching S/C/N central campus reference frames (V01-S034, V01-S036).
   const glassWing = makeGlass(campusProbeTarget, 0x9fd0ea, 0x13384d, 1.08);
@@ -335,7 +335,7 @@ export function campusFinishFor(
   }
   if (groupId === 'BASE') {
     if (name === 'BASE____Birch_slab_4' && mat === 'Sage') {
-      return { kind: 'grass', tintKey: 'base-sage', tintHex: 0xc2cda4, roughnessScale: 1.0, normalAmp: 0.16 };
+      return { kind: 'grass', tintKey: 'base-sage', tintHex: 0x95965b, roughnessScale: 1.0, normalAmp: 0.16 };
     }
     return undefined;
   }

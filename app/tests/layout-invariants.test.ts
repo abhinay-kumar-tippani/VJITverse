@@ -1,3 +1,6 @@
+import { makePalmCrowns } from '../src/art/world/palms';
+import { detailedEntrance } from '../src/art/world/entrance';
+import { promenadePose, promenades } from '../src/art/world/students';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -23,6 +26,7 @@ import {
   GroundSampler,
   MIN_WALK_GROUND_Y,
   buildCollisionWorld,
+  isPositionWalkable,
   resolveMove,
 } from '../src/collision';
 
@@ -149,6 +153,68 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
     state = buildLiveState(sceneRoot);
     sampleGround = makeGroundSampler(state.rootById);
     world = buildCollisionWorld(state);
+  });
+
+  it('refits the shipped sign in a separate visual group and leaves G0 geometry and raycasts intact', () => {
+    const gate = state.rootById.get('G0')!;
+    const source = gate.getObjectByName('G0____VIDYA_JYOTHI_INSTITUTE_OF_TECHNOLOGY__type') as THREE.Mesh;
+    const positions = source.geometry.getAttribute('position').array.slice();
+    const stone = new THREE.MeshStandardMaterial();
+    const glass = new THREE.MeshStandardMaterial();
+    const art = detailedEntrance(gate, stone, glass);
+    expect(art.original.has(source)).toBe(true);
+    expect([...art.original].filter(m => m.name.startsWith('G0____Open_diamond'))).toHaveLength(3);
+    expect([...art.original].some(m => m.name.startsWith('G0____Open_steel_gates'))).toBe(false);
+    const sign = art.group.getObjectByName('Entrance / original raised college name') as THREE.Mesh;
+    expect(sign.geometry).not.toBe(source.geometry);
+    expect(sign.geometry.getAttribute('position').count).toBe(positions.length / 3);
+    const size = new THREE.Box3().setFromObject(sign).getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(13.46);
+    expect(size.y).toBeCloseTo(.595);
+    expect(size.z).toBeGreaterThan(.01);
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, 12, 1.1), new THREE.Vector3(0, -1, 0));
+    art.group.updateMatrixWorld();
+    expect(ray.intersectObject(art.group, true)).toHaveLength(0);
+    art.dispose();
+    stone.dispose();
+    glass.dispose();
+    expect(source.geometry.getAttribute('position').array).toEqual(positions);
+    expect(source.visible).toBe(true);
+  });
+
+  it('refines only the eleven original fronds of each of the 27 registered palms', () => {
+    for (const id of ['TREES', 'R5'] as const) {
+      const art = makePalmCrowns(state.rootById.get(id)!, id);
+      expect(art.count).toBe(id === 'TREES' ? 23 : 4);
+      expect(art.fronds).toBe(art.count * 11);
+      let removed = 0;
+      art.replacements.forEach((copy, mesh) => {
+        removed += mesh.geometry.index!.count - copy.index!.count;
+        expect(copy.index!.count % 3).toBe(0);
+        const original = mesh.geometry.index!.array;
+        const kept = new Set(copy.index!.array);
+        for (let i = 0; i < original.length; i += 3) {
+          const n = [0, 1, 2].filter((j) => kept.has(original[i + j])).length;
+          if (n !== 0 && n !== 3) throw new Error('Split triangle in ' + mesh.name);
+        }
+      });
+      expect(removed).toBe(art.fronds * 18);
+      art.dispose();
+    }
+  });
+
+  it('keeps pedestrian loops on clear ground, including both turns', () => {
+    const failures = [];
+    for (const route of promenades) {
+      const length = 2 * (route[1] - route[2] + Math.PI * route[3]);
+      for (let distance = 0; distance < length; distance += 0.48) {
+        const { x, z } = promenadePose(route, distance);
+        if (!isPositionWalkable(world, x, z, sampleGround) || (sampleGround(x, z) ?? 1) > 0.4) {
+          failures.push([x, z]);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
   });
 
   it('preserves 26 roots, 23 directory entries, 18 roads, and excludes J, Y, R9-R13 and U1-U3', () => {

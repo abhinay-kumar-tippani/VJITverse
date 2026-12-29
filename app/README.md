@@ -13,8 +13,27 @@ npm run stage      # verify GLB/register SHA-256 and stage public/campus/
 npm test           # run Vitest unit, override, collision, and overview tests
 npm run dev        # start local dev server (auto-runs stage first)
 npm run build      # typecheck + production bundle into app/dist/
+npm run build:offline  # verify and create build/VJITverse.html
 npm run preview    # serve app/dist/ locally on port 4173
 ```
+
+### Offline review
+
+Open `build/VJITverse.html` in a current desktop browser with WebGL 2 and gzip DecompressionStream support. The file includes the staged campus model, runtime register and overrides, styles, room previews and application code. Rebuild after changes. A downloaded copy runs without a web server.
+
+### Outdoor walkthrough
+
+Select **Daylight**, **Golden hour** or **After rain** at the title screen or in **More**. The wet ground reflects a second, smaller view of the scene. Select Daylight on slower devices. On a desktop, click the round north-up minimap to open the existing full plan, where north points right. **More → Save clean view** exports the current camera to a JPEG without interface elements.
+
+**More → Walking students** switches the eleven illustrative pedestrians on or off. They follow six loops, have no collision volumes and pause when the walk is inactive. Devices requesting reduced motion start with them off. **More → Enhanced visuals** switches back to the base rendering. The original map, room previews and Campus pilot are still available.
+
+For reproducible comparisons use `?weather=day`, `?weather=gold` or `?weather=rain`. Add `&life=0` to hide the walkers, `&arrivalStudy=0` to disable the Phase 7 entrance treatment or `&framingTrial=0` to restore the earlier desktop framing. Use `?classic=1` to load Classic R05.
+
+### Main gate
+
+Start at **Main gate** in Daylight. Walk forwards to pass beneath the lattice, then drag to look back. On landscape screens the exterior preview uses a shifted lens to include the full name. The view returns smoothly to walking height at the threshold. The player stays at ground level throughout.
+
+The architectural details live in `src/art/world/entrance.ts`. The uploaded visual reference supplied only two small sign textures, `pier-mark.webp` and `silver-badge.webp`. The raised name comes from the original campus mesh. The canopy, window and wall finishes are visual estimates. Neither the source image nor a background plate is needed to run the walkthrough. If either texture fails to decode, the original pier artwork remains visible.
 
 ### Subpath Deployment Check
 

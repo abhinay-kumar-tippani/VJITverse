@@ -403,3 +403,46 @@ Implemented locally on branch `feat/arrival-realism-07` from `origin/main` (`329
   - Balanced (`balanced`): **56.36, 56.34, 54.24 FPS** (mean `55.65 FPS`, mean p95 `22.9 ms`, `0–2` stutters).
   - Detailed shadows (`shadows`): **54.16, 54.84, 54.88 FPS** (mean `54.63 FPS`, mean p95 `24.4 ms`, `0–1` stutters).
 - **Open items:** Fresh-profile cold start is `~5 s` slower due to the `256 px` `r8Probe` and `2048 px` `arrivalShadow` bake; one slender behind-gate twig still rises behind the `"TE"` letters in `TECHNOLOGY`; physical mobile phone touch/FPS and live screen-reader checks remain pending; other campus blocks intentionally await Abhinay's review before expansion. Nothing committed, pushed, merged, or deployed.
+
+## Campus lighting and activity · 29 December 2026
+
+Built on Himanshu's Phase 7 commit `9a00ad0` on the local branch `abhinay/campus-lighting`. The entrance study is now on by default for enhanced visuals. The landscape entry uses a 76° vertical field of view at G0 local Z 8.45, pitch 0.175 and yaw 0. The temporary portrait preview widens to fit the gate sign. The earlier study and framing switches can be turned off independently. See the app README for controls and build commands.
+
+### What changed
+
+- Daylight, Golden hour and After rain change the sky, visibility, lighting and reflections. The wet surface uses a second camera clipped to a shared road plane. It approximates uneven paving and costs more to render.
+- Local reflections, textured surfaces, branches, roadside planting, scattered leaves and contact shading add detail. Distant scenery and the eleven pedestrians are illustrative. Six walking loops are sampled against the shipped paths. No new room locations, collision volumes or navigable roads were added.
+- A north-up minimap opens the original full map. More includes walking student visibility and a clean JPEG export. Reduced motion starts with the students off. Slow frames suspend idle animation. Small screens on Performance bypass the depth-based finishing pass.
+- The standalone HTML bundles the verified runtime assets and the space previews. The normal site build retains separate files and lazy loading. Source art and review materials stay outside both builds.
+
+### Checks
+
+- All seven original checksum entries passed. The embedded model decompresses to the exact source GLB and the two embedded JSON files match the staged copies byte for byte.
+- All 114 Vitest tests in 12 files passed, including seven new checks for lighting inputs, deterministic noise, planting, gait, path continuity, walkable pedestrian routes and palm geometry.
+- TypeScript and the normal, subpath (`/vjitverse/`) and offline builds passed. The subpath bundle references its prefixed CSS and JavaScript.
+- A touch-enabled 390 × 844 Chromium viewport showed the complete gate lettering on the title screen and after Start. The published campus and remote repository were left unchanged.
+- The revised palm crowns follow all 297 original fronds on 27 palms and keep the original stems. Inspected the central lawn and D Block approaches at 960 × 540. At 1366 × 768 the desktop scene reported 850 calls and 588,397 triangles for the first main daylight view. This excludes the one-time probe work and additional wet reflection pass.
+- Opening the standalone build with networking disabled in Chromium worked. The initial verification covered each lighting mode, camera-only JPEGs, hiding and showing students, walking straight from G0, entering and exiting the overview, finding Library, Classic and enhanced switching, opening and closing room previews, and visiting A, B, basketball, canteen, lawn, C, E and the separate hostel approaches. No external web requests or browser errors were recorded.
+
+### Limits
+
+The runtime still uses the original approximate building shells and illustrative interiors. The pedestrians follow predefined routes and cannot interact with the player. WebGL checks used Chromium with SwiftShader. Physical phone controls, performance on the target laptop, other browsers and a live screen reader remain unverified. The earlier Phase 7 frame rates do not measure this revision.
+
+## Main gate reference pass · 29 December 2026
+
+Updated the enhanced exterior locally on `abhinay/entrance-match` from `c63f1d0`. The complete change set starts at Himanshu’s `9a00ad0`. No changes to the hosted site, remote branch, GLB, survey register or player colliders.
+
+### Appearance
+
+- Reused the raised R05 name on a new open lattice with separate rails, posts and braces. The two sign textures are small samples of the supplied gate reference. The remainder of the scene uses the model and procedural detail. Classic retains the original mesh and signage.
+- Refined the granite, dark glazing, grille rails, ochre trim, planters, tarmac and foliage, including high limbs attached to existing trees. The left wall treatment is illustrative. The image alone does not establish a department location, so the Library keeps its existing identity.
+- The landscape entrance view starts at local X 1.26 and Z 8.45 with the walker facing straight down the avenue. A temporary lens shift and higher viewpoint ease out at the threshold. New near-gate shadows use the existing 2048 map and return to the wider coverage farther along the street.
+- In the 1536 × 864 Daylight export, the main red letters span approximately 73.2% of the width. In the supplied image they span about 73.8%. This measures framing only. The repeated foliage, simplified students, window reflections, rear supports and masonry still differ from the reference.
+
+### Verification
+
+- All 116 tests in 12 files passed, including new checks for framing falloff and preservation of sign geometry. All seven source checksums passed.
+- TypeScript, the standard site, the `/vjitverse/` subpath build and the single-file offline build passed. Verified the prefixed runtime asset URLs, the decompressed GLB, the staged JSON files and the two embedded sign textures.
+- Chromium using software WebGL showed the complete overhead name at 1536 × 864, 1024 × 650 and in a touch-enabled 390 × 844 viewport. The narrow portrait crop omits some of the side pier. Enter and More worked at both smaller sizes, including emulated taps on the phone. No errors appeared in that run.
+- The first 1536 × 864 conservative Daylight view reported 859 draws and 614,195 triangles. This is a single-frame count. It excludes probe setup and the extra wet reflection pass. Physical phone controls, laptop GPU frame rate and other browsers remain unverified.
+- The standalone HTML passed the offline Chromium test at 1536 × 864 with zero external requests and zero browser errors. It exercised all three lighting presets, clean JPEG exports outside and inside G0, activity controls, walking, map round-trip, Library search, Classic and Enhanced switching, all five lighting zones, the two hostel approaches, the main gate reset and opening and closing room previews.

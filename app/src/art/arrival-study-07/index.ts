@@ -1,67 +1,23 @@
+import { detailedEntrance } from '../world/entrance';
+import { glazing } from '../world/glass';
+import { makeVerge } from '../world/verge';
 import * as T from 'three';
 import type { CampusState } from '../../campus';
 import type { GroundSampler } from '../../collision';
 import type { LightingRig } from '../../lighting';
 import { project } from '../arrival-v1/surfaces';
 import { buildABlockDetail } from './a-block';
-import { buildMaskedCentreDashesGeometry, buildRightEdgeContext, buildRightPierPots } from './gate-and-avenue';
+import {
+  buildMaskedCentreDashesGeometry,
+  buildRightEdgeContext,
+  buildRightPierPots,
+} from './gate-and-avenue';
 import { createStudyTile, type StudyKind, type StudyTile } from './textures';
 import { buildRefinedArrivalTrees } from './trees';
 
-export const STUDY_ARRIVAL_SHADOW = { id: 'arrival', cx: 31, cz: -36, half: 52 };
+export const STUDY_ARRIVAL_SHADOW = { id: 'arrival', cx: 28, cz: -49, half: 65 };
 export const STUDY_SHADOW_RES = 2048;
 
-function makeR8Glazing(target: T.WebGLCubeRenderTarget) {
-  const mat = new T.MeshStandardMaterial({
-    color: 0x18252c,
-    roughness: 0.16,
-    metalness: 0.14,
-  });
-  mat.name = 'ArrivalStudy07 / R8 local glazing';
-  mat.customProgramCacheKey = () => 'vj-campus-glass-v1';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.arrivalView = { value: target.texture };
-    shader.uniforms.vjGlassTint = { value: new T.Color(0xdaecfa) };
-    shader.uniforms.vjFresBoost = { value: 1.04 };
-    shader.vertexShader =
-      'varying vec3 vVjGPos;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        [
-          '#include <worldpos_vertex>',
-          'vec4 vjGp = modelMatrix * vec4( transformed, 1.0 );',
-          'vVjGPos = vjGp.xyz;',
-        ].join('\n'),
-      );
-    shader.fragmentShader =
-      'uniform samplerCube arrivalView;\nuniform vec3 vjGlassTint;\nuniform float vjFresBoost;\nvarying vec3 vVjGPos;\n' +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        [
-          'vec3 vjRay = normalize(vViewPosition);',
-          'vec3 vjN = normalize(normal);',
-          'vec3 vjRefl = inverseTransformDirection(reflect(-vjRay, vjN), viewMatrix);',
-          'float vjNdv = max(0.0, dot(vjRay, vjN));',
-          'float vjFres = clamp((0.08 + 0.62 * pow(1.0 - vjNdv, 3.2)) * vjFresBoost, 0.0, 0.92);',
-          // Higher-res local 256 px probe sampled at clean linear-mip LOD (+2.0 / +3.2): silky-smooth reflections!
-          'vec3 vjEnv = mix(textureCube(arrivalView, vjRefl, 2.0).rgb, textureCube(arrivalView, vjRefl, 3.2).rgb, 0.45);',
-          'float vjLocalY = fract((vVjGPos.y - 1.25) / 3.7);',
-          'float vjBlind = 0.05 * smoothstep(0.42, 0.72, vjLocalY) * (0.65 + 0.35 * sin(vVjGPos.y * 28.0));',
-          'vec3 vjInterior = diffuseColor.rgb * 0.48 + vec3(0.08, 0.11, 0.13) * vjBlind;',
-          'vec3 vjSkyHint = vec3(0.58, 0.75, 0.90) * smoothstep(-0.08, 0.62, vjRefl.y) * 0.2;',
-          'outgoingLight = mix(outgoingLight * 0.35 + vjInterior, (vjEnv * 0.88 + vjSkyHint) * vjGlassTint, vjFres * 0.9 + 0.18);',
-          '#include <opaque_fragment>',
-        ].join('\n'),
-      );
-  };
-  return mat;
-}
-
-/**
- * Isolated, 100% reversible Phase 7 arrival-zone realism study (`/?daylight=1&arrivalStudy=1`).
- * Runs layered on top of `createCampusDaylight`, strictly inside G0 -> A Block -> avenue z >= -96.
- * Leaves default Enhanced daylight, Classic R05, saved preferences, and the rest of campus untouched.
- */
 export function createArrivalStudy07(
   scene: T.Scene,
   renderer: T.WebGLRenderer,
@@ -69,6 +25,7 @@ export function createArrivalStudy07(
   rig: LightingRig,
   barkBase: T.MeshStandardMaterial,
   _sampleGround: GroundSampler,
+  gateGlass: T.Material,
 ) {
   let active = false;
   let probeReady = false;
@@ -88,20 +45,27 @@ export function createArrivalStudy07(
   };
 
   // Dedicated high-resolution local R8 window reflection probe (baked ONCE per session).
-  const r8Target = new T.WebGLCubeRenderTarget(256, {
+  const r8Target = new T.WebGLCubeRenderTarget(128, {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
     magFilter: T.LinearFilter,
   });
-  const r8Probe = new T.CubeCamera(0.25, 380, r8Target);
-  const r8Glass = makeR8Glazing(r8Target);
+  const r8Probe = new T.CubeCamera(0.25, 82, r8Target);
+  const r8Glass = glazing(r8Target, 0xe9f6ff, 0x18252c, 1.15, r8Probe.position);
+  r8Glass.name = 'ArrivalStudy07 / R8 local glazing';
 
   const studyTrees = buildRefinedArrivalTrees(barkBase);
   const pierPots = buildRightPierPots(studyTrees.leafMat);
   const rightEdge = buildRightEdgeContext(studyTrees.clusterGeo, studyTrees.leafMat);
   const aBlockDetail = buildABlockDetail();
+  const verge = makeVerge();
+  const architecture = detailedEntrance(
+    campus.rootById.get('G0')!,
+    getTile('granitePale').material,
+    gateGlass,
+  );
 
-  // Subtle crisp warm-daylight static shadow config strictly for the arrival zone (4.9 cm/texel at 2048!).
+  // Fit the arrival zone and keep the shadow stable through the first junction.
   const arrivalShadow = rig.sun.shadow.clone();
   arrivalShadow.mapSize.setScalar(Math.min(STUDY_SHADOW_RES, renderer.capabilities.maxTextureSize));
   Object.assign(arrivalShadow.camera, {
@@ -146,15 +110,17 @@ export function createArrivalStudy07(
       }
     }
     if (groupId === 'R8') {
-      if (/^R8____(Facade|Structure)/.test(name) && /^(Pearl|Ivory|Shade|limewash)$/i.test(mat)) return 'plasterWarm';
-      if (/^R8____Courtyard_galleries/.test(name) && /^(Pearl|Ivory|Shade|limewash)$/i.test(mat)) return 'plasterWarm';
+      if (/^R8____(Facade|Structure)/.test(name) && /^(Pearl|Ivory|Shade|limewash)$/i.test(mat))
+        return 'plasterWarm';
+      if (/^R8____Courtyard_galleries/.test(name) && /^(Pearl|Ivory|Shade|limewash)$/i.test(mat))
+        return 'plasterWarm';
     }
     if (groupId === 'PATH') {
       if (name === 'PATH____East_avenue_2') return 'asphaltDry';
       // Eliminate checkerboard strip along both verges of the avenue!
       if (name === 'PATH____East_avenue_1') return 'vergeStone';
       if (/^PATH____A_and_B/.test(name) && !/^(Turf|grass)$/i.test(mat)) return 'footpathSoft';
-      if (/^PATH____G0/.test(name)) return /^(Sand|soil)$/i.test(mat) ? 'soilApron' : 'paversWarm';
+      if (/^PATH____G0/.test(name)) return 'asphaltDry';
       if (name === 'PATH____Avenue_kerbs_and_crossings_1') return 'kerbYellowWorn';
       if (name === 'PATH____Avenue_kerbs_and_crossings_2') return 'kerbBlackWorn';
     }
@@ -169,7 +135,8 @@ export function createArrivalStudy07(
 
     // 1. Replace arrival-v1's 23 near-avenue trees & pier foliage with Phase 7 natural trees + 3 terracotta pots.
     treesRoot.traverse((obj) => {
-      if (obj.name === 'Arrival / tree line' || obj.name === 'Arrival / pier foliage') swap(obj, 'visible', false);
+      if (obj.name === 'Arrival / tree line' || obj.name === 'Arrival / pier foliage')
+        swap(obj, 'visible', false);
     });
     g0.traverse((obj) => {
       if (obj.name === 'Arrival / pier foliage' || obj.name === 'Pier garden') swap(obj, 'visible', false);
@@ -177,6 +144,8 @@ export function createArrivalStudy07(
     attach(treesRoot, studyTrees.group);
     attach(treesRoot, rightEdge.group);
     attach(g0, pierPots.group);
+    attach(g0, verge.gate);
+    attach(pathRoot, verge.paths);
     attach(r8, aBlockDetail.group);
 
     // 2. Refine G0 / R8 / PATH entrance materials cleanly (without altering rest of campus!).
@@ -205,28 +174,24 @@ export function createArrivalStudy07(
         if (!kind || !m.geometry.getAttribute('normal')) return;
         swap(m, 'geometry', getProj(m, kind));
         swap(m, 'material', getTile(kind).material);
+        if (kind === 'asphaltDry') swap(m, 'receiveShadow', true);
       });
     }
 
-    // Also match PATH____East_avenue_1 / G0 / R8 meshes whose materials were already mapped by campus-v1
+    // Include footpaths mapped by campus-v1.
     pathRoot.traverseVisible((m) => {
       if (!(m instanceof T.Mesh) || !(m.material instanceof T.MeshStandardMaterial)) return;
-      if (m.name === 'PATH____A_and_B_2' || (m.name.startsWith('PATH____A_and_B') && m.material.name.includes('sidewalk'))) {
+      if (
+        m.name === 'PATH____A_and_B_2' ||
+        (m.name.startsWith('PATH____A_and_B') && m.material.name.includes('sidewalk'))
+      ) {
         swap(m, 'geometry', getProj(m, 'footpathSoft'));
         swap(m, 'material', getTile('footpathSoft').material);
-      } else if (m.name.startsWith('PATH____G0') && m.material.name.includes('soil')) {
-        swap(m, 'geometry', getProj(m, 'soilApron'));
-        swap(m, 'material', getTile('soilApron').material);
-      } else if (m.name.startsWith('PATH____G0') && m.material.name.includes('pavers')) {
-        swap(m, 'geometry', getProj(m, 'paversWarm'));
-        swap(m, 'material', getTile('paversWarm').material);
       }
     });
 
-    // 3. Re-orient sunlight subtly warmer to highlight lattice & avenue leaf shadows coherently.
-    swap(rig.sun, 'intensity', 3.15);
-    swap(rig.hemi, 'intensity', 1.18);
-    swap(renderer, 'toneMappingExposure', 1.03);
+    for (const item of architecture.original) swap(item, 'visible', false);
+    attach(g0, architecture.group);
 
     scene.updateMatrixWorld(true);
 
@@ -236,7 +201,8 @@ export function createArrivalStudy07(
         m.visible = false;
       });
       try {
-        r8Probe.position.set(27.0, 4.4, -46.0);
+        r8Probe.position.set(21.5, 4.4, 11.5);
+        r8.localToWorld(r8Probe.position);
         r8Probe.update(renderer, scene);
         probeReady = true;
       } finally {
@@ -257,6 +223,9 @@ export function createArrivalStudy07(
 
   return {
     arrivalShadow,
+    groupGlass: architecture.group.children.filter(
+      (item): item is T.Mesh => item instanceof T.Mesh && item.material === gateGlass,
+    ),
     isActive: () => active,
     apply() {
       if (active) return;
@@ -284,6 +253,8 @@ export function createArrivalStudy07(
       pierPots.dispose();
       rightEdge.dispose();
       aBlockDetail.dispose();
+      verge.dispose();
+      architecture.dispose();
     },
   };
 }

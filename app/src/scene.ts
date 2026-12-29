@@ -1,4 +1,6 @@
+import { loadInsignia } from './art/world/entrance';
 import * as THREE from 'three';
+import { readWeather, type Weather } from './art/world/atmosphere';
 import { createCampusDaylight } from './art/campus-v1';
 import { installCampusDetails } from './campus-details';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -82,6 +84,9 @@ export interface CampusSceneApp {
   panOverview: (dxPx: number, dyPx: number) => void;
   focusOverviewWorldXZ: (wx: number, wz: number, targetZoom?: number) => void;
   setDebugColliders: (visible: boolean) => void;
+  setWeather: (value: Weather) => void;
+  setActivity: (value: boolean) => void;
+  getActivity: () => boolean;
   setArrivalEnabled: (value: boolean) => void;
   isArrivalEnabled: () => boolean;
   getDaylightStats: () => ReturnType<ReturnType<typeof createCampusDaylight>['getStats']> | null;
@@ -117,7 +122,14 @@ export function isWebGLAvailable(): boolean {
   }
 }
 
+declare global {
+  interface Window {
+    __vjitLocalAssets?: { glb: string; register: string; overrides: string };
+  }
+}
+
 export function getCampusAssetUrls() {
+  if (typeof window !== 'undefined' && window.__vjitLocalAssets) return window.__vjitLocalAssets;
   const base = import.meta.env.BASE_URL || './';
   const normalized = base.endsWith('/') ? base : `${base}/`;
   return {
@@ -324,6 +336,7 @@ export async function createCampusSceneApp(
 
   callbacks.onProgress?.('Downloading campus model…', null);
 
+  const signs = loadInsignia();
   const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
     const loader = new GLTFLoader();
     loader.load(
@@ -346,6 +359,7 @@ export async function createCampusSceneApp(
     );
   });
 
+  await signs;
   callbacks.onProgress?.('Preparing buildings & paths…', 0.92);
 
   const renderer = new THREE.WebGLRenderer({
@@ -474,8 +488,11 @@ export async function createCampusSceneApp(
   const overview = createOverviewController();
 
   const urlParams = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
-  const arrivalStudyFlag = urlParams.get('arrivalStudy') === '1';
-  const framingTrialFlag = urlParams.get('framingTrial') === '1';
+  const arrivalStudyFlag = urlParams.get('arrivalStudy') !== '0';
+  const prefersStill = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let activity = urlParams.get('life') !== '0' && !prefersStill.matches;
+  let weather = readWeather(urlParams.get('weather'));
+  const framingTrialFlag = urlParams.get('framingTrial') !== '0' && urlParams.get('classic') !== '1';
   const isDesktopFramingTrial = framingTrialFlag && window.innerWidth > window.innerHeight;
   let arrival: ReturnType<typeof createCampusDaylight> | undefined;
   let mode: ViewMode = 'walk';
@@ -507,15 +524,15 @@ export async function createCampusSceneApp(
   walkRef = walk;
 
   if (isDesktopFramingTrial) {
-    walk.setBaseFov(74);
+    walk.setBaseFov(arrivalStudyFlag ? 70.4 : 76);
   }
   function resolveTrialOrDefaultSpawn() {
     const base = resolveSpawnPose(campus, { collisionWorld, sampleGround });
     const g0 = campus.rootById.get('G0');
     if (isDesktopFramingTrial && g0) {
-      const [tx, tz] = localToWorldXZ(g0, 0, 8.45);
+      const [tx, tz] = localToWorldXZ(g0, arrivalStudyFlag ? 1.26 : 0, 8.45);
       if (isPositionWalkable(collisionWorld, tx, tz, sampleGround)) {
-        return { ...base, x: tx, z: tz, yaw: 0, pitch: 0.2, valid: true };
+        return { ...base, x: tx, z: tz, yaw: 0, pitch: arrivalStudyFlag ? 0.015 : 0.175, valid: true };
       }
     }
     return base;
@@ -588,7 +605,8 @@ export async function createCampusSceneApp(
     }
     const t0 = performance.now();
     if (mode === 'walk') {
-      renderer.render(scene, walkCamera);
+      if (arrival?.isEnabled()) arrival.render(walkCamera);
+      else renderer.render(scene, walkCamera);
       lastRenderMs = performance.now() - t0;
       walkFramesRendered += 1;
       callbacks.onWalkRender?.();
@@ -623,6 +641,8 @@ export async function createCampusSceneApp(
   let fpsAccum = 0;
   let fpsFrames = 0;
 
+  let lastAmbient = 0;
+  let slowFrames = 0;
   function loop(now: number) {
     if (disposed) return;
     rafId = requestAnimationFrame(loop);
@@ -634,7 +654,15 @@ export async function createCampusSceneApp(
 
     if (mode === 'walk') {
       const moved = walk.update(dt);
-      if (moved || needsWalkRender) {
+      const animate = !!arrival?.animated() && walk.isEnabled() && !document.hidden && !prefersStill.matches;
+      // Preserve the stationary pause on slow devices. Limit idle activity to
+      // 24 Hz, and stop drawing when no one is in view or a menu is open.
+      if (animate && dt > 0.14) slowFrames = Math.min(4, slowFrames + 1);
+      if (animate && moved && dt < 0.06) slowFrames = Math.max(0, slowFrames - 1);
+      const ambientFrame = animate && slowFrames < 3 && now - lastAmbient >= 1000 / 24;
+      if (animate && (moved || slowFrames < 3)) arrival?.tick(Math.min(dt, 0.1));
+      if (moved || needsWalkRender || ambientFrame) {
+        lastAmbient = now;
         renderNow();
         fpsAccum += dt;
         fpsFrames += 1;
@@ -746,11 +774,25 @@ export async function createCampusSceneApp(
       needsOverviewRender = true;
       renderNow();
     },
+    setActivity: (value) => {
+      activity = value;
+      arrival?.setActivity(activity);
+      if (arrival?.isEnabled()) renderNow();
+    },
+    getActivity: () => activity,
+    setWeather: (value) => {
+      weather = value;
+      arrival?.changeWeather(value);
+      if (arrival?.isEnabled()) renderNow();
+    },
     setArrivalEnabled: (value: boolean) => {
       if (value)
         arrival ??= createCampusDaylight(scene, renderer, campus, lighting, sampleGround, {
           arrivalStudy: arrivalStudyFlag,
+          frameEntrance: isDesktopFramingTrial,
+          weather,
         });
+      arrival?.setActivity(activity);
       arrival?.set(value);
       needsWalkRender = true;
       needsOverviewRender = true;

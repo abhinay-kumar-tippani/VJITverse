@@ -35,7 +35,7 @@ export function buildMaskedCentreDashesGeometry(mesh: T.Mesh): T.BufferGeometry 
 
 /**
  * Build the three sculpted tapered terracotta planter pots seen along the right pier base
- * in V04-S003.jpg (placed strictly against `G0` local `z = 1.56` — clear of road & gates).
+ * in V04-S003.jpg (placed strictly against `G0` local `z = 1.60` — clear of road & gates).
  */
 export function buildRightPierPots(leafMat: T.Material) {
   const group = new T.Group();
@@ -43,12 +43,12 @@ export function buildRightPierPots(leafMat: T.Material) {
   const rand = random(403);
 
   const potMat = new T.MeshStandardMaterial({
-    color: 0xa65a3a,
+    color: 0xbe5d46,
     roughness: 0.86,
     metalness: 0.02,
   });
   const rimMat = new T.MeshStandardMaterial({
-    color: 0x954e31,
+    color: 0xd77251,
     roughness: 0.82,
     metalness: 0.02,
   });
@@ -64,8 +64,8 @@ export function buildRightPierPots(leafMat: T.Material) {
   });
 
   // Tapered pot body + collar rim + recessed dark soil disc.
-  const bodyGeo = new T.CylinderGeometry(0.28, 0.2, 0.44, 16);
-  const rimGeo = new T.CylinderGeometry(0.305, 0.285, 0.085, 16);
+  const bodyGeo = new T.CylinderGeometry(0.268, 0.208, 0.44, 32);
+  const rimGeo = new T.CylinderGeometry(0.292, 0.285, 0.061, 32);
   const soilGeo = new T.CircleGeometry(0.265, 14);
   soilGeo.rotateX(-Math.PI / 2);
   const bladeGeo = new T.PlaneGeometry(0.08, 0.46, 1, 3);
@@ -79,11 +79,24 @@ export function buildRightPierPots(leafMat: T.Material) {
   }
   bladeGeo.computeVertexNormals();
 
-  const twigGeo = new T.IcosahedronGeometry(0.24, 1);
+  const twigGeo = new T.CylinderGeometry(0.008, 0.021, 1, 7);
+  const bark = new T.MeshStandardMaterial({ color: 0x67442c, roughness: 0.96 });
+  const branches = new T.InstancedMesh(twigGeo, bark, 2 * 8);
+  const up = new T.Vector3(0, 1, 0);
+  let branchCount = 0;
+  const stem = (a: T.Vector3, b: T.Vector3) => {
+    const span = b.clone().sub(a);
+    const q = new T.Quaternion().setFromUnitVectors(up, span.clone().normalize());
+    branches.setMatrixAt(
+      branchCount++,
+      new T.Matrix4().compose(a.clone().lerp(b, 0.5), q, new T.Vector3(1, span.length(), 1)),
+    );
+  };
+  const potted: T.InstancedMesh[] = [];
   const spots: [number, number, 'bush' | 'spiky' | 'ficus'][] = [
-    [5.62, 1.54, 'bush'],
-    [7.05, 1.54, 'spiky'],
-    [8.48, 1.54, 'ficus'],
+    [5.62, 1.6, 'bush'],
+    [7.05, 1.6, 'spiky'],
+    [8.48, 1.6, 'ficus'],
   ];
   const baseY = 0.235;
   const geometries: T.BufferGeometry[] = [bodyGeo, rimGeo, soilGeo, bladeGeo, twigGeo];
@@ -93,6 +106,7 @@ export function buildRightPierPots(leafMat: T.Material) {
   spots.forEach(([x, z, style]) => {
     const unit = new T.Group();
     unit.position.set(x, baseY, z);
+    unit.scale.set(1.3, 1.39, 1.3);
 
     const body = new T.Mesh(bodyGeo, potMat);
     body.position.y = 0.22;
@@ -101,44 +115,68 @@ export function buildRightPierPots(leafMat: T.Material) {
     rim.position.y = 0.46;
     rim.castShadow = rim.receiveShadow = true;
     const soil = new T.Mesh(soilGeo, soilMat);
-    soil.position.y = 0.485;
+    soil.position.y = 0.492;
     soil.receiveShadow = true;
     unit.add(body, rim, soil);
 
     if (style === 'spiky') {
       // Center agave/snake-plant rosette matching middle pot in V04-S003.jpg.
-      for (let i = 0; i < 11; i++) {
-        const blade = new T.Mesh(bladeGeo, frondMat);
+      const blades = new T.InstancedMesh(bladeGeo, frondMat, 11);
+      const blade = new T.Object3D();
+      for (let i = 0; i < blades.count; i++) {
         blade.position.y = 0.46;
         blade.rotation.y = (i / 11) * Math.PI * 2 + rand() * 0.25;
         blade.rotation.x = 0.25 + (i % 3) * 0.16;
         const sc = 0.78 + rand() * 0.38;
         blade.scale.set(sc, sc * (0.85 + rand() * 0.3), sc);
-        blade.castShadow = true;
-        unit.add(blade);
+        blade.updateMatrix();
+        blades.setMatrixAt(i, blade.matrix);
       }
+      blades.castShadow = blades.receiveShadow = true;
+      potted.push(blades);
+      unit.add(blades);
     } else {
       // Airy clipped ornamental shrub in left/right pots (zero heavy sphere look).
-      const cards = style === 'ficus' ? 12 : 9;
+      const root = new T.Vector3(x, baseY + 0.62, z);
+      const fork = root.clone().add(new T.Vector3(0.015, style === 'ficus' ? 0.36 : 0.27, 0.02));
+      stem(root, fork);
+      for (let i = 0; i < 7; i++) {
+        const angle = i * 2.4;
+        stem(
+          fork,
+          fork
+            .clone()
+            .add(new T.Vector3(Math.sin(angle) * 0.177, 0.147 + 0.13 * (i % 2), Math.cos(angle) * 0.177)),
+        );
+      }
+      const cards = style === 'ficus' ? 19 : 15;
+      const leaves = new T.InstancedMesh(leafCluster, leafMat, cards);
+      const card = new T.Object3D();
       for (let i = 0; i < cards; i++) {
-        const card = new T.Mesh(leafCluster, leafMat);
         const ang = (i / cards) * Math.PI * 2 + rand() * 0.4;
-        const r = 0.06 + rand() * 0.14;
+        const r = 0.06 + rand() * 0.145;
         card.position.set(
           Math.cos(ang) * r,
-          0.66 + (style === 'ficus' ? 0.14 : 0.02) + rand() * (style === 'ficus' ? 0.34 : 0.22),
+          0.752 + (style === 'ficus' ? 0.09 : 0.02) + rand() * (style === 'ficus' ? 0.34 : 0.22),
           Math.sin(ang) * r,
         );
         card.rotation.set((rand() - 0.5) * 0.7, ang + rand() * 0.9, (rand() - 0.5) * 0.7);
         const sc = (style === 'ficus' ? 0.95 : 0.85) + rand() * 0.32;
         card.scale.set(sc, sc * 0.9, sc);
-        card.castShadow = true;
-        unit.add(card);
+        card.updateMatrix();
+        leaves.setMatrixAt(i, card.matrix);
+        const color = style === 'ficus' ? (i % 4 ? 0xe9bd8d : 0xe28c4f) : 0xe6edab;
+        leaves.setColorAt(i, new T.Color(color).multiplyScalar(0.79 + 0.16 * (i % 3)));
       }
+      leaves.castShadow = leaves.receiveShadow = true;
+      potted.push(leaves);
+      unit.add(leaves);
     }
     group.add(unit);
   });
 
+  branches.castShadow = branches.receiveShadow = true;
+  group.add(branches);
   // Grounding contact stain right behind & beneath the three pots.
   const shadowC = document.createElement('canvas');
   shadowC.width = shadowC.height = 64;
@@ -174,6 +212,9 @@ export function buildRightPierPots(leafMat: T.Material) {
       rimMat.dispose();
       soilMat.dispose();
       frondMat.dispose();
+      branches.dispose();
+      potted.forEach((mesh) => mesh.dispose());
+      bark.dispose();
       aoTex.dispose();
       aoMat.dispose();
     },
@@ -233,7 +274,10 @@ export function buildRightEdgeContext(clusterGeo: T.BufferGeometry, leafMat: T.M
     dummy.scale.set(sc * 1.15, sc * 0.92, sc * 1.08);
     dummy.updateMatrix();
     backShrubs.setMatrixAt(i, dummy.matrix);
-    backShrubs.setColorAt(i, new T.Color(palette[Math.floor(rand() * palette.length)]).multiplyScalar(0.82 + rand() * 0.24));
+    backShrubs.setColorAt(
+      i,
+      new T.Color(palette[Math.floor(rand() * palette.length)]).multiplyScalar(0.82 + rand() * 0.24),
+    );
   }
   backShrubs.castShadow = backShrubs.receiveShadow = true;
   backShrubs.computeBoundingSphere();

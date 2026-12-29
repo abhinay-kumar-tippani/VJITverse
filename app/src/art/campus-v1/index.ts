@@ -1,13 +1,20 @@
+import { entranceFraming } from '../world/entrance';
+import { makePalmCrowns } from '../world/palms';
+import { makeStudents } from '../world/students';
 import * as T from 'three';
 import type { CampusState } from '../../campus';
 import type { GroundSampler } from '../../collision';
 import type { LightingRig } from '../../lighting';
 import { buildContactShadeGroup } from '../../pilot';
-import { daylightSky, horizonSkirt, windowMullions, windowReturns } from '../arrival-v1/architecture';
+import { horizonSkirt, windowMullions, windowReturns } from '../arrival-v1/architecture';
 import { distantInstances, planting } from '../arrival-v1/planting';
 import { project } from '../arrival-v1/surfaces';
 import { buildCampusFoliage } from './foliage';
 import { campusFinishFor, campusGlassKind, createCampusMaterials } from './materials';
+import { makeSky, makeHorizon, settings, sunOffset, surfaceNoise, type Weather } from '../world/atmosphere';
+import { createLens } from '../world/finish';
+import { pavement } from '../world/pavement';
+import { glazing } from '../world/glass';
 import { STUDY_ARRIVAL_SHADOW, createArrivalStudy07 } from '../arrival-study-07';
 
 /**
@@ -22,8 +29,6 @@ const SHADOW_ZONES: ReadonlyArray<{ id: string; cx: number; cz: number; half: nu
   { id: 'rear', cx: -2, cz: -298, half: 88 },
   { id: 'hostels', cx: -70, cz: -310, half: 92 },
 ];
-
-const SUN_OFFSET = new T.Vector3(78, 86, 82); // Coherent warm morning sun (~41 deg elevation)
 
 function pickZone(px: number, pz: number, currentId: string): (typeof SHADOW_ZONES)[number] {
   let best = SHADOW_ZONES[0];
@@ -40,64 +45,13 @@ function pickZone(px: number, pz: number, currentId: string): (typeof SHADOW_ZON
   return best;
 }
 
-function makeCampusGlazing(
-  target: T.WebGLCubeRenderTarget,
-  tintHex: number,
-  baseDarkHex: number,
-  fresBoost: number,
-) {
-  const mat = new T.MeshStandardMaterial({
-    color: baseDarkHex,
-    roughness: 0.2,
-    metalness: 0.14,
-  });
-  const tint = new T.Color(tintHex);
-  mat.name = 'Campus / glazed reflection';
-  mat.customProgramCacheKey = () => 'vj-campus-glass-v1';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.arrivalView = { value: target.texture };
-    shader.uniforms.vjGlassTint = { value: tint };
-    shader.uniforms.vjFresBoost = { value: fresBoost };
-    shader.vertexShader =
-      'varying vec3 vVjGPos;\n' +
-      shader.vertexShader.replace(
-        '#include <worldpos_vertex>',
-        [
-          '#include <worldpos_vertex>',
-          'vec4 vjGp = modelMatrix * vec4( transformed, 1.0 );',
-          'vVjGPos = vjGp.xyz;',
-        ].join('\n'),
-      );
-    shader.fragmentShader =
-      'uniform samplerCube arrivalView;\nuniform vec3 vjGlassTint;\nuniform float vjFresBoost;\nvarying vec3 vVjGPos;\n' +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        [
-          'vec3 vjRay = normalize(vViewPosition);',
-          'vec3 vjN = normalize(normal);',
-          'vec3 vjRefl = inverseTransformDirection(reflect(-vjRay, vjN), viewMatrix);',
-          'float vjNdv = max(0.0, dot(vjRay, vjN));',
-          'float vjFres = clamp((0.08 + 0.62 * pow(1.0 - vjNdv, 3.4)) * vjFresBoost, 0.0, 0.92);',
-          'vec3 vjEnv = mix(textureCube(arrivalView, vjRefl, 2.1).rgb, textureCube(arrivalView, vjRefl, 3.3).rgb, 0.45);',
-          'float vjLocalY = fract((vVjGPos.y - 1.25) / 3.7);',
-          'float vjBlind = 0.045 * smoothstep(0.42, 0.72, vjLocalY) * (0.65 + 0.35 * sin(vVjGPos.y * 28.0));',
-          'vec3 vjInterior = diffuseColor.rgb * 0.55 + vec3(0.09, 0.12, 0.14) * vjBlind;',
-          'vec3 vjSkyHint = vec3(0.56, 0.73, 0.88) * smoothstep(-0.1, 0.65, vjRefl.y) * 0.22;',
-          'outgoingLight = mix(outgoingLight * 0.4 + vjInterior, (vjEnv * 0.82 + vjSkyHint) * vjGlassTint, vjFres * 0.88 + 0.16);',
-          '#include <opaque_fragment>',
-        ].join('\n'),
-      );
-  };
-  return mat;
-}
-
 export function createCampusDaylight(
   scene: T.Scene,
   renderer: T.WebGLRenderer,
   campus: CampusState,
   rig: LightingRig,
   sampleGround: GroundSampler,
-  opts?: { arrivalStudy?: boolean },
+  opts?: { arrivalStudy?: boolean; frameEntrance?: boolean; weather?: Weather },
 ) {
   const { sun, hemi, fill } = rig;
   let enabled = false;
@@ -105,6 +59,7 @@ export function createCampusDaylight(
   let probesReady = false;
   let contactCache: ReturnType<typeof buildContactShadeGroup> | null = null;
   let currentZoneId = 'arrival';
+  let gateFocus = false;
   let currentZonePreset = '';
   const arrivalStudyEnabled = opts?.arrivalStudy === true;
   let study07: ReturnType<typeof createArrivalStudy07> | null = null;
@@ -112,9 +67,20 @@ export function createCampusDaylight(
   const copies = new Map<T.Mesh, T.BufferGeometry>();
   const distant = new Map<T.InstancedMesh, T.InstancedBufferAttribute>();
 
-  const sunDir = SUN_OFFSET.clone().normalize();
-  const sky = daylightSky(sunDir);
-  sky.position.set(0, 0, -180);
+  let students: ReturnType<typeof makeStudents> | null = null;
+  let activity = true;
+  let visiblePeople = 0;
+  let elapsed = 0;
+  let weather = opts?.weather ?? 'day';
+  const noise = surfaceNoise();
+  const sky = makeSky(noise);
+  const horizon = makeHorizon();
+  const road = pavement(renderer, noise);
+  const lens = createLens(renderer);
+  const front = new T.Vector3(),
+    gateFrame = new T.Vector3();
+  const orientation = new T.Quaternion();
+  const origin = campus.rootById.get('G0')!;
   const skirt = horizonSkirt();
   skirt.position.set(-20, -0.14, -185);
   skirt.scale.set(1.25, 1, 1.25);
@@ -123,8 +89,8 @@ export function createCampusDaylight(
   const windows = windowReturns(r8Root);
   const mullions = windowMullions(r8Root);
 
-  // Two fast 128 px reflection probes: G0 gatehouse + 1 shared open-sky campus probe for ALL blocks.
-  const gateTarget = new T.WebGLCubeRenderTarget(128, {
+  // Two static reflection probes: G0 gatehouse + 1 shared open-sky campus probe for ALL blocks.
+  const gateTarget = new T.WebGLCubeRenderTarget(256, {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
     magFilter: T.LinearFilter,
@@ -134,10 +100,15 @@ export function createCampusDaylight(
     minFilter: T.LinearMipmapLinearFilter,
     magFilter: T.LinearFilter,
   });
-  const gateProbe = new T.CubeCamera(0.2, 340, gateTarget);
-  const campusProbe = new T.CubeCamera(0.4, 420, campusTarget);
+  const gateProbe = new T.CubeCamera(0.2, 88, gateTarget);
+  const campusProbe = new T.CubeCamera(0.4, 112, campusTarget);
 
-  const palette = createCampusMaterials(makeCampusGlazing, gateTarget, campusTarget);
+  const palette = createCampusMaterials(
+    (target, tint, base, boost) =>
+      glazing(target, tint, base, boost, target === gateTarget ? gateProbe.position : undefined, 24),
+    gateTarget,
+    campusTarget,
+  );
 
   // Three static shadow map tiers tuned for 8 GB Intel UHD laptops (autoUpdate stays FALSE!).
   // Calibrated bias/normalBias eliminates faint diagonal shadow acne across wide sunlit walls & courts.
@@ -155,13 +126,17 @@ export function createCampusDaylight(
   const shadowFine = makeShadow(2048, -0.00038, 0.052);
 
   const trees = campus.rootById.get('TREES')!;
-  const garden = planting(trees, palette.surface('bark').material);
+  const garden = arrivalStudyEnabled ? null : planting(trees, palette.surface('bark').material);
   const campusFoliage = buildCampusFoliage(trees, palette.surface('bark').material);
-
-  const sunColor = new T.Color(0xffe8c6);
-  const hemiSkyColor = new T.Color(0xb9d7ff);
-  const hemiGroundColor = new T.Color(0xa08e78);
-  const fog = new T.Fog(0xdce8f0, 175, 620);
+  const palms = (['TREES', 'R5'] as const).map((id) => {
+    const root = campus.rootById.get(id)!;
+    const artwork = makePalmCrowns(
+      root,
+      id,
+      (m) => campusFoliage.shrubSwaps.get(m) ?? campusFoliage.swaps.get(m) ?? m.geometry,
+    );
+    return { root, artwork };
+  });
 
   function swap<O extends object, K extends keyof O>(obj: O, key: K, value: O[K]) {
     const old = obj[key];
@@ -180,7 +155,8 @@ export function createCampusDaylight(
   function applyZoneShadow(zone: (typeof SHADOW_ZONES)[number], preset: string) {
     currentZoneId = zone.id;
     currentZonePreset = preset;
-    const z = arrivalStudyEnabled && zone.id === 'arrival' ? STUDY_ARRIVAL_SHADOW : zone;
+    const inAvenue = arrivalStudyEnabled && zone.id === 'arrival';
+    const z = inAvenue ? (gateFocus ? { cx: 32, cz: -15, half: 31 } : STUDY_ARRIVAL_SHADOW) : zone;
     const s =
       arrivalStudyEnabled && zone.id === 'arrival' && study07
         ? study07.arrivalShadow
@@ -189,6 +165,10 @@ export function createCampusDaylight(
           : preset === 'balanced'
             ? shadowBal
             : shadowPerf;
+    if (study07 && s === study07.arrivalShadow) {
+      s.normalBias = gateFocus ? 0.023 : 0.055;
+      s.bias = gateFocus ? -0.00016 : -0.00045;
+    }
     Object.assign(s.camera, {
       left: -z.half,
       right: z.half,
@@ -197,7 +177,7 @@ export function createCampusDaylight(
     });
     s.camera.updateProjectionMatrix();
     sun.target.position.set(z.cx, 0, z.cz);
-    sun.position.set(z.cx + SUN_OFFSET.x, SUN_OFFSET.y, z.cz + SUN_OFFSET.z);
+    sun.position.copy(sun.target.position).add(sunOffset(weather));
     sun.target.updateMatrixWorld(true);
     sun.updateMatrixWorld(true);
     if (sun.shadow !== s) sun.shadow = s;
@@ -217,14 +197,22 @@ export function createCampusDaylight(
       sun.shadow = prevShadow;
     });
 
-    swap(sun, 'color', sunColor);
-    swap(sun, 'intensity', 3.05);
-    swap(hemi, 'color', hemiSkyColor);
-    swap(hemi, 'groundColor', hemiGroundColor);
-    swap(hemi, 'intensity', 1.24);
-    swap(fill, 'intensity', 0.34);
-    swap(renderer, 'toneMappingExposure', 1.04);
-    swap(scene, 'fog', fog);
+    const light = settings[weather];
+    sky.update(weather);
+    swap(sun, 'color', new T.Color(light.sun));
+    swap(sun, 'intensity', light.strength);
+    swap(hemi, 'color', new T.Color(light.sky));
+    swap(hemi, 'groundColor', new T.Color(light.ground));
+    swap(hemi, 'intensity', light.ambient);
+    swap(fill, 'color', new T.Color(light.fill));
+    swap(fill, 'intensity', light.bounce);
+    const prevFill = fill.position.clone();
+    undo.push(() => {
+      fill.position.copy(prevFill);
+    });
+    fill.position.set(weather === 'day' ? 29 : -35, 48, 88);
+    swap(renderer, 'toneMappingExposure', light.exposure);
+    swap(scene, 'fog', new T.FogExp2(light.fog, light.density));
     swap(sun, 'castShadow', true);
     swap(renderer.shadowMap, 'enabled', true);
     swap(renderer.shadowMap, 'autoUpdate', false);
@@ -235,7 +223,8 @@ export function createCampusDaylight(
       const item = scene.getObjectByName(name);
       if (item) swap(item, 'visible', false);
     }
-    attach(scene, sky);
+    attach(scene, sky.dome);
+    attach(scene, horizon.mesh);
     attach(scene, skirt);
 
     const legacy = scene.getObjectByName('PilotAvenueFoliage');
@@ -266,16 +255,21 @@ export function createCampusDaylight(
     campusFoliage.shrubSwaps.forEach((copy, mesh) => {
       if (mesh.visible) swap(mesh, 'geometry', copy);
     });
-    trees.traverseVisible((m) => {
-      if (!(m instanceof T.Mesh) || !m.name.startsWith('TREES____Avenue_11')) return;
-      if (!garden.hedgeCopies.has(m)) garden.hedgeCopies.set(m, project(m, 1.3));
-      swap(m, 'geometry', garden.hedgeCopies.get(m)!);
-      swap(m, 'material', garden.core);
-    });
+    for (const { root, artwork } of palms) {
+      artwork.replacements.forEach((copy, mesh) => swap(mesh, 'geometry', copy));
+      attach(root, artwork.group);
+    }
+    if (garden)
+      trees.traverseVisible((m) => {
+        if (!(m instanceof T.Mesh) || !m.name.startsWith('TREES____Avenue_11')) return;
+        if (!garden.hedgeCopies.has(m)) garden.hedgeCopies.set(m, project(m, 1.3));
+        swap(m, 'geometry', garden.hedgeCopies.get(m)!);
+        swap(m, 'material', garden.core);
+      });
 
-    attach(trees, garden.group);
+    if (garden) attach(trees, garden.group);
     attach(trees, campusFoliage.group);
-    attach(campus.rootById.get('G0')!, garden.pier);
+    if (garden) attach(campus.rootById.get('G0')!, garden.pier);
     scene.updateMatrixWorld(true);
 
     const glassMeshes: T.Mesh[] = [];
@@ -294,7 +288,11 @@ export function createCampusDaylight(
           swap(
             m,
             'material',
-            gKind === 'gate' ? palette.glassGate : gKind === 'wing' ? palette.glassWing : palette.glassAcademic,
+            gKind === 'gate'
+              ? palette.glassGate
+              : gKind === 'wing'
+                ? palette.glassWing
+                : palette.glassAcademic,
           );
           return;
         }
@@ -322,18 +320,35 @@ export function createCampusDaylight(
     attach(r8Root, mullions);
 
     if (arrivalStudyEnabled) {
-      study07 ??= createArrivalStudy07(scene, renderer, campus, rig, palette.surface('bark').material, sampleGround);
+      study07 ??= createArrivalStudy07(
+        scene,
+        renderer,
+        campus,
+        rig,
+        palette.surface('bark').material,
+        sampleGround,
+        palette.glassGate,
+      );
       study07.apply();
+      glassMeshes.push(...study07.groupGlass);
       if (currentZoneId === 'arrival') applyZoneShadow(SHADOW_ZONES[0], preset);
     }
 
+    campus.rootById.get('PATH')!.traverseVisible((m) => {
+      if (
+        m instanceof T.Mesh &&
+        m.material instanceof T.MeshStandardMaterial &&
+        / \/ (asphalt|asphaltDry|pavers|paversWarm)$/.test(m.material.name)
+      )
+        road.decorate(m.material);
+    });
     if (probesReady) return;
     glassMeshes.forEach((m) => {
       m.visible = false;
     });
     try {
       const g0Root = campus.rootById.get('G0')!;
-      gateProbe.position.set(0.0, 2.8, 7.5);
+      gateProbe.position.set(-7.7, 2.8, 2.1);
       g0Root.localToWorld(gateProbe.position);
       gateProbe.update(renderer, scene);
 
@@ -362,9 +377,16 @@ export function createCampusDaylight(
     contactCache = null;
   }
 
-  function suspend(invalidate = false) {
-    if (invalidate) probesReady = false;
-    study07?.suspend(invalidate);
+  function suspend(invalidate = false, lightChanged = false) {
+    if (invalidate || lightChanged) probesReady = false;
+    if (students) {
+      scene.remove(students.group);
+      if (invalidate) {
+        students.dispose();
+        students = null;
+      }
+    }
+    study07?.suspend(invalidate || lightChanged);
     if (!active) {
       if (invalidate) disposeContactCache();
       return;
@@ -380,11 +402,15 @@ export function createCampusDaylight(
       suspend();
       return;
     }
+    // A tighter static frustum resolves the thin canopy rails near G0. The
+    // overlap prevents unnecessary shadow passes if we pause near its edge.
+    const focused = gateFocus;
+    gateFocus = arrivalStudyEnabled && Math.hypot(playerX - 33.2, playerZ) < (focused ? 31 : 23);
     if (active) {
       // Lightweight zone check: only re-bake static shadow map when crossing into a new campus zone.
       const preset = rig.getPreset();
       const next = pickZone(playerX, playerZ, currentZoneId);
-      if (next.id !== currentZoneId || preset !== currentZonePreset) {
+      if (focused !== gateFocus || next.id !== currentZoneId || preset !== currentZonePreset) {
         applyZoneShadow(next, preset);
       }
       return;
@@ -406,9 +432,12 @@ export function createCampusDaylight(
     palette.dispose();
     copies.forEach((g) => g.dispose());
     copies.clear();
-    sky.geometry.dispose();
-    sky.material.map?.dispose();
-    sky.material.dispose();
+    sky.dispose();
+    horizon.dispose();
+    noise.dispose();
+    students?.dispose();
+    road.dispose();
+    lens.dispose();
     skirt.geometry.dispose();
     skirt.material.map?.dispose();
     skirt.material.dispose();
@@ -420,7 +449,8 @@ export function createCampusDaylight(
     mullions.dispose();
     gateTarget.dispose();
     campusTarget.dispose();
-    garden.dispose();
+    garden?.dispose();
+    palms.forEach(({ artwork }) => artwork.dispose());
     campusFoliage.dispose();
     shadowPerf.dispose();
     shadowBal.dispose();
@@ -428,6 +458,62 @@ export function createCampusDaylight(
   }
 
   return {
+    changeWeather(next: Weather) {
+      if (weather === next) return;
+      // The layout is unchanged. Keep the cached tree contacts and ground samples.
+      suspend(false, true);
+      weather = next;
+    },
+    setActivity(on: boolean) {
+      activity = on;
+      if (!on && students) scene.remove(students.group);
+    },
+    tick(dt: number) {
+      elapsed += dt;
+    },
+    animated: () => enabled && active && activity && visiblePeople > 0,
+    render(view: T.PerspectiveCamera) {
+      // Cap distant geometry once haze dominates on low-power devices. Restore the
+      // camera so Classic, map projections and saved poses use their own ranges.
+      const far = view.far;
+      const previousY = view.position.y;
+      const previousFov = view.fov;
+      origin.worldToLocal(gateFrame.copy(view.position));
+      const framing =
+        opts?.frameEntrance && arrivalStudyEnabled
+          ? entranceFraming(gateFrame.x, gateFrame.z, -view.getWorldDirection(front).z, view.aspect)
+          : 0;
+      if (framing > 0) {
+        orientation.copy(view.quaternion);
+        view.rotateY(-0.057 * framing);
+        view.position.y += (2.55 - gateFrame.y) * framing;
+        const wide = (360 / Math.PI) * Math.atan(1.225 / view.aspect);
+        view.fov += Math.max(0, wide - previousFov) * framing;
+        view.setViewOffset(view.aspect, 1, -0.059 * view.aspect * framing, -0.163 * framing, view.aspect, 1);
+      }
+      view.far = Math.min(rig.getPreset() === 'conservative' ? 315 : 395, 1.98 / settings[weather].density);
+      view.updateProjectionMatrix();
+      try {
+        if (activity) {
+          students ??= makeStudents(sampleGround);
+          if (!students.group.parent) scene.add(students.group);
+          view.updateMatrixWorld();
+          visiblePeople = students.update(elapsed, view);
+        }
+        road.update(scene, view, weather);
+        lens.render(scene, view, rig.getPreset() === 'conservative');
+      } finally {
+        if (framing > 0) {
+          view.clearViewOffset();
+          view.quaternion.copy(orientation);
+          view.position.y = previousY;
+          view.fov = previousFov;
+          view.updateMatrixWorld();
+        }
+        view.far = far;
+        view.updateProjectionMatrix();
+      }
+    },
     set: (value: boolean) => {
       enabled = value;
     },
@@ -436,6 +522,9 @@ export function createCampusDaylight(
       enabled,
       active,
       zone: currentZoneId,
+      weather,
+      activity,
+      visiblePeople: active && activity ? visiblePeople : 0,
       arrivalStudy: study07?.isActive() ?? false,
       campusBroadleafTrees: campusFoliage.treeCount,
       swappedMeshes: copies.size,

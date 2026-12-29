@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { partitionAvenueMeshes } from '../../pilot';
 import { R05_TRUNK_FOOTPRINTS } from '../../trunks';
-import { appendTaperedTube, buildSprigClusterGeometry, nearTrunks, sprays } from '../arrival-v1/planting';
+import { appendTaperedTube, buildSprigClusterGeometry, nearTrunks } from '../arrival-v1/planting';
+import { buildNaturalFoliageMaterial } from '../arrival-study-07/trees';
 import { random } from '../arrival-v1/surfaces';
 
 const nearSet = new Set(nearTrunks.map((t) => `${t.lx},${t.lz}`));
@@ -67,8 +68,8 @@ function buildTreeArchetype(seed: number, spreadMul: number, tallMul: number, le
     const tip = new T.Vector3(start.x + dx * dist, H * (0.68 + (i / boughs) * 0.19), start.z + dz * dist);
     appendTaperedTube(wPos, wNorm, wUv, wCol, wWash, wIdx, [start, mid, tip], rBase * 0.38, rBase * 0.1, 4, 3, 0, false, 0, 0.9);
     const sunBias = 0.78 + (tip.y / H - 0.42) * 0.52;
-    addCluster(tip, 2.75 + rand() * 0.8, 2.25 + rand() * 0.5, sunBias * 1.02);
-    addCluster(mid.clone().lerp(tip, 0.58).add(new T.Vector3(0, 0.35, 0)), 2.35 + rand() * 0.5, 1.9 + rand() * 0.4, sunBias * 0.9);
+    addCluster(tip, 3.7 + rand() * 1.1, 2.95 + rand() * 0.8, sunBias * 1.02);
+    addCluster(mid.clone().lerp(tip, 0.58).add(new T.Vector3(0, 0.35, 0)), 3.65 + rand() * 0.65, 2.6 + rand() * 0.6, sunBias * 0.9);
   }
   addCluster(p4.clone().add(new T.Vector3(0, 0.7, 0)), 3.2, 2.45, 1.12);
   addCluster(p3.clone().add(new T.Vector3(0.8, 0.95, -0.6)), 2.65, 2.15, 0.98);
@@ -169,7 +170,7 @@ export function buildCampusFoliage(treesRoot: T.Object3D, barkSource: T.MeshStan
       );
   };
 
-  const leafMat = sprays();
+  const leafMat = buildNaturalFoliageMaterial();
   leafMat.vertexColors = true;
   const clusterGeo = buildSprigClusterGeometry();
 
@@ -184,36 +185,55 @@ export function buildCampusFoliage(treesRoot: T.Object3D, barkSource: T.MeshStan
   const buckets: { lx: number; lz: number; r: number }[][] = [[], [], []];
   campusBroadleafTrunks.forEach((t, idx) => buckets[idx % 3].push(t));
 
-  const palette = [0xd4e6ba, 0xc3dfa8, 0xdcedc3, 0xb7d9a3, 0xe8ebb6];
+  // Tree silhouettes outside the plinth only, for parallax against the far hills.
+  // Keep the open mouth of the campus road unobstructed in a reverse view.
+  for (let i = 0; i < 68; i++) {
+    const x = 55 + rand() * 17, z = 14 - 429 * rand();
+    buckets[i % 3].push({ lx: x, lz: z, r: 0.14 + rand() * 0.16 });
+  }
+  for (let i = 0; i < 30; i++) {
+    const x = -185 + 255 * rand();
+    buckets[i % 3].push({ lx: x, lz: 24 + rand() * 19 + (Math.abs(x - 33) < 12 ? 21 : 0), r: 0.15 + rand() * 0.14 });
+  }
+  const palette = [0xe4dfbe, 0xc5d49d, 0xffebb4, 0xc1d3ad, 0xd5db9e];
   const dummy = new T.Object3D();
   const instMeshes: T.InstancedMesh[] = [];
 
   for (let a = 0; a < 3; a++) {
     const list = buckets[a];
     if (!list.length) continue;
-    const barkInst = new T.InstancedMesh(barkGeos[a], barkMat, list.length);
-    const leafInst = new T.InstancedMesh(crownGeos[a], leafMat, list.length);
-    barkInst.name = `Campus / bark ${a}`;
-    leafInst.name = `Campus / canopy ${a}`;
-    list.forEach(({ lx, lz, r }, i) => {
-      const sRad = Math.max(0.68, Math.min(1.55, r / 0.18));
-      const sH = 0.85 + (sRad - 0.8) * 0.4 + rand() * 0.16;
-      // Shorter trees near hostels/courtyard match R05 proportions.
-      const courtyardScale = lz < -325 && lx > -96 && lx < -60 ? 0.64 : lz < -296 && lx < -45 ? 0.72 : 1.0;
-      dummy.position.set(lx, 0, lz);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.set(sRad * courtyardScale, sH * courtyardScale, sRad * courtyardScale);
-      dummy.updateMatrix();
-      barkInst.setMatrixAt(i, dummy.matrix);
-      leafInst.setMatrixAt(i, dummy.matrix);
-      leafInst.setColorAt(i, new T.Color(palette[Math.floor(rand() * palette.length)]));
-    });
-    barkInst.castShadow = barkInst.receiveShadow = true;
-    leafInst.castShadow = leafInst.receiveShadow = true;
-    barkInst.computeBoundingSphere();
-    leafInst.computeBoundingSphere();
-    group.add(barkInst, leafInst);
-    instMeshes.push(barkInst, leafInst);
+    // Cull small geographic batches instead of submitting every tree on campus.
+    const regions = new Map<number, typeof list>();
+    for (const item of list) {
+      const key = Math.floor((item.lz - 20) / 100) * 10 + (item.lx > 49 ? 2 : item.lx < -49 ? 1 : 0);
+      if (!regions.has(key)) regions.set(key, []);
+      regions.get(key)!.push(item);
+    }
+    for (const list of regions.values()) {
+      const barkInst = new T.InstancedMesh(barkGeos[a], barkMat, list.length);
+      const leafInst = new T.InstancedMesh(crownGeos[a], leafMat, list.length);
+      barkInst.name = `Campus / bark ${a}`;
+      leafInst.name = `Campus / canopy ${a}`;
+      list.forEach(({ lx, lz, r }, i) => {
+        const sRad = Math.max(0.68, Math.min(1.55, r / 0.18));
+        const sH = 0.85 + (sRad - 0.8) * 0.4 + rand() * 0.16;
+        // Shorter trees near hostels/courtyard match R05 proportions.
+        const courtyardScale = lz < -325 && lx > -96 && lx < -60 ? 0.64 : lz < -296 && lx < -45 ? 0.72 : 1.0;
+        dummy.position.set(lx, 0, lz);
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+        dummy.scale.set(sRad * courtyardScale, sH * courtyardScale, sRad * courtyardScale);
+        dummy.updateMatrix();
+        barkInst.setMatrixAt(i, dummy.matrix);
+        leafInst.setMatrixAt(i, dummy.matrix);
+        leafInst.setColorAt(i, new T.Color(palette[Math.floor(rand() * palette.length)]));
+      });
+      barkInst.castShadow = barkInst.receiveShadow = true;
+      leafInst.castShadow = leafInst.receiveShadow = true;
+      barkInst.computeBoundingSphere();
+      leafInst.computeBoundingSphere();
+      group.add(barkInst, leafInst);
+      instMeshes.push(barkInst, leafInst);
+    }
   }
 
   // Soft organic shrub clusters replacing giant low-poly green spheres on Central Lawn (G)

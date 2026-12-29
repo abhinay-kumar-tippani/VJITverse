@@ -9,6 +9,7 @@
     "dev": "vite",
     "prebuild": "npm run stage",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "npm run stage && tsc --noEmit && node scripts/offline.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

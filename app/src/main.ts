@@ -1,5 +1,6 @@
 import './style.css';
 import './ui-kit.css';
+import './world.css';
 import { resolveAnchors } from './anchors';
 import { checkJoinWarnings } from './campus';
 import { CampusSceneApp, PerfStats, createCampusSceneApp } from './scene';

@@ -43,12 +43,12 @@ function bakeOctave(N: number, freq: number, rand: () => number, out: Float32Arr
 }
 
 /**
- * Reuse arrival-v1's single macro shader key (`vj-arrival-macro-v3`) with subtle warm-dry
+ * Use a study-specific macro shader key for the subtle warm-dry
  * Hyderabad daylight tuning — zero extra ANGLE D3D11 shader compiles!
  */
 function attachMacro(mat: T.MeshStandardMaterial, mode: number) {
   if (mode <= 0) return;
-  mat.customProgramCacheKey = () => 'vj-arrival-macro-v3';
+  mat.customProgramCacheKey = () => 'vj-study-07-macro-v4';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uMacroMode = { value: mode };
     shader.vertexShader =
@@ -132,18 +132,18 @@ export type StudyKind =
 
 const SPECS: Record<StudyKind, [size: number, hex: number, rough: number, normAmp: number, metal: number, mode: number, N: number]> = {
   // Bright pale silver-grey speckled granite matching V04-S003.jpg (whisper-subtle hairline joints).
-  granitePale: [2.6, 0xc3c6c9, 0.62, 0.22, 0.05, 6, 256],
-  graniteTrim: [2.6, 0xb0b5ba, 0.56, 0.22, 0.06, 6, 256],
+  granitePale: [4.55, 0xc6c5c4, 0.68, 0.30, 0.05, 6, 512],
+  graniteTrim: [2.6, 0xa7a5a2, 0.56, 0.22, 0.06, 6, 256],
   // Cool matte-satin painted steel bars matching V04-S003.jpg (not heavy dark black!).
   steelPainted: [1.4, 0x8a959f, 0.5, 0.12, 0.34, 0, 128],
   // Sun-baked dry dusty warm-grey tarmac matching V04-S004.jpg / V03-S001.jpg.
-  asphaltDry: [4.6, 0x878177, 0.94, 0.38, 0.0, 1, 256],
+  asphaltDry: [3.6, 0x80776f, 0.94, 0.38, 0.0, 1, 256],
   // Clean pale warm-concrete road verge border (eliminates harsh black/white checkerboard!).
   vergeStone: [2.4, 0xbeb9af, 0.9, 0.24, 0.0, 5, 128],
   // Softer weathered alternating square footpath tiles matching V04-S004.jpg.
   footpathSoft: [2.0, 0xbab6ad, 0.88, 0.24, 0.0, 5, 256],
   // Sunlit cream-tan running-bond entrance threshold pavers.
-  paversWarm: [3.2, 0xcfc1aa, 0.88, 0.3, 0.0, 5, 256],
+  paversWarm: [3.2, 0x928270, 0.92, 0.3, 0.0, 5, 256],
   // Weathered matte yellow & charcoal kerb paint matching V04-S004.jpg.
   kerbYellowWorn: [2.2, 0xd4a93a, 0.9, 0.26, 0.0, 0, 128],
   kerbBlackWorn: [2.2, 0x454648, 0.92, 0.26, 0.0, 0, 128],
@@ -152,7 +152,7 @@ const SPECS: Record<StudyKind, [size: number, hex: number, rough: number, normAm
   // Warm cream open-lattice steel matching V04-S003.jpg.
   latticeCream: [2.0, 0xf0e6ce, 0.48, 0.08, 0.14, 0, 128],
   // Dusty sandy apron around gate base.
-  soilApron: [4.2, 0xcbb092, 0.96, 0.22, 0.0, 4, 256],
+  soilApron: [4.2, 0xb39875, 0.96, 0.22, 0.0, 4, 256],
 };
 
 export function createStudyTile(kind: StudyKind): StudyTile {
@@ -202,7 +202,7 @@ export function createStudyTile(kind: StudyKind): StudyTile {
         const pHash = Math.sin((Math.floor(px) * 12.9898 + pRow * 78.233) * 1.13) * 43758.5453;
         const pTone = ((pHash - Math.floor(pHash)) - 0.5) * 9;
         const fleck = rand() < 0.11 ? (rand() < 0.52 ? 18 : -22) : 0;
-        const d = pTone + b * 7 + m * 6 + f * 10 + g * 18 + fleck - joint * 11;
+        const d = pTone + b * 7 + m * 6 + f * 17 + g * 77 + fleck * 2.1 - joint * 40;
         dr = d;
         dg = d;
         db = d * 1.01;
@@ -212,7 +212,7 @@ export function createStudyTile(kind: StudyKind): StudyTile {
         // Dry sun-baked aggregate tarmac with soft dust blotches (no artificial wet gloss).
         const dust = Math.max(0, b + 0.15) * 26;
         const spark = rand() < 0.08 ? (rand() < 0.58 ? 20 : -22) : 0;
-        const d = b * 12 + m * 9 + f * 15 + g * 34 + spark;
+        const d = b * 12 + m * 9 + f * 15 + g * 37 + spark;
         dr = d + dust * 0.85;
         dg = d + dust * 0.65;
         db = d + dust * 0.32;
@@ -253,10 +253,10 @@ export function createStudyTile(kind: StudyKind): StudyTile {
         const px = u * 5 + (pRow % 2) * 0.5;
         const pCol = Math.floor(px);
         const seam = Math.min(Math.abs(px - Math.round(px)) * 2.0, Math.abs(py - Math.round(py)));
-        const joint = seam < 0.048 ? 1.0 - seam / 0.048 : 0.0;
+        const joint = seam < 0.035 ? 1.0 - seam / 0.035 : 0.0;
         const bHash = Math.sin((pCol * 19.31 + pRow * 47.77) * 1.7) * 43758.5453;
         const bTone = ((bHash - Math.floor(bHash)) - 0.5) * 20;
-        const d = bTone + b * 10 + m * 6 + f * 8 + g * 11 - joint * 34;
+        const d = bTone + b * 15 + m * 10 + f * 10 + g * 25 - joint * 18;
         dr = d + 4;
         dg = d + 1;
         db = d - 4;

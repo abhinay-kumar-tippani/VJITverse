@@ -1,4 +1,6 @@
-import { ResolvedAnchor, resolveAnchors } from './anchors';
+import { drawRadar } from './art/world/radar';
+import { readWeather, type Weather } from './art/world/atmosphere';
+import { DEFAULT_SPAWN_LOCAL, ResolvedAnchor, resolveAnchors } from './anchors';
 import { QualityPreset } from './lighting';
 import { MarkerInput, layoutMarkers } from './layout-markers';
 import {
@@ -10,7 +12,7 @@ import {
   scorePlaceMatch,
   normalizeSearchText,
 } from './places';
-import { CampusSceneApp } from './scene';
+import { type CampusSceneApp, getCampusAssetUrls } from './scene';
 import { roomKeys, recordedRooms, isRecorded, type ViewId } from './recorded-rooms';
 import { doorInReach, entrances } from './entrances';
 import { localToWorldXZ } from './campus';
@@ -219,16 +221,31 @@ export function createUI(root: HTMLElement): UIController {
 
   const canvasEl = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
 
+  const weatherLabels = { day: 'Daylight', gold: 'Golden hour', rain: 'After rain' };
+  const icons = {
+    day: '<circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.4 2.4M18 18l2 2M4 20l2-2M18 6l2-2"/>',
+    gold: '<path d="M2 17h20M6 21h12M6 17a6 6 0 0 1 12 0M12 3v4M3 8l3 3m15-3-3 3"/>',
+    rain: '<path d="M5 15a4.5 4.5 0 0 1 .5-9A6 6 0 0 1 17 8a4 4 0 1 1 2 7M9 15l-2 5m7-5-2 5m6-2-1 3"/>',
+  };
+  let weather = readWeather(new URLSearchParams(window.location.search).get('weather'));
+  function weatherPicker() {
+    return `<div class="lighting-options" role="group" aria-label="Campus lighting">
+      ${(Object.keys(weatherLabels) as Weather[]).map((key) => `
+        <button type="button" data-weather="${key}" aria-pressed="${key === weather}">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${icons[key]}</svg>
+          ${weatherLabels[key]}
+        </button>`).join('')}
+    </div>`;
+  }
   root.innerHTML = `
     <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
     <div id="entry-overlay" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="entry-title">
       <div class="entry-card">
         <div id="entry-main-view">
-          <h1 id="entry-title" class="entry-title" tabindex="-1">Explore VJIT</h1>
-          <p class="entry-desc">
-            Walk around campus or search for a building. Open Places to preview rooms, labs and courtyards.
-          </p>
+          <p class="entry-location"><span></span>Aziz Nagar &nbsp;/&nbsp; Hyderabad</p>
+          <h1 id="entry-title" class="entry-title" tabindex="-1">VJIT<em>verse</em></h1>
+          <p class="entry-desc">Vidya Jyothi Institute of Technology</p>
           <div class="progress-track" aria-hidden="true">
             <div id="progress-fill" class="progress-fill indeterminate"></div>
           </div>
@@ -238,6 +255,7 @@ export function createUI(root: HTMLElement): UIController {
             <button id="enter-btn" class="vj-btn full" data-primary type="button" disabled>Start at Main Gate</button>
             <button id="entry-browse-btn" class="vj-btn full" type="button">Find a place</button>
           </div>
+          ${weatherPicker()}
         </div>
         <div id="entry-directory-view" hidden>
           <div class="panel-header">
@@ -358,9 +376,12 @@ export function createUI(root: HTMLElement): UIController {
         <button id="more-close" class="vj-btn" type="button">Close</button>
       </div>
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
+        ${weatherPicker()}
+        <button id="more-activity" class="vj-row" type="button" aria-pressed="true"><span>Walking students</span><span class="vj-meta">On</span></button>
+        <button id="more-photo" class="vj-row" type="button"><span>Save clean view</span><span class="vj-meta">JPG</span></button>
         <button id="more-help" class="vj-row" type="button"><span>Help &amp; controls</span><span class="vj-meta">Open</span></button>
         <button id="more-settings" class="vj-row" type="button"><span>Graphics &amp; diagnostics</span><span class="vj-meta" id="more-preset-label">Performance</span></button>
-        <button id="more-daylight" class="vj-row" type="button" aria-pressed="true"><span>Daylight visuals</span><span class="vj-meta">On</span></button>
+        <button id="more-daylight" class="vj-row" type="button" aria-pressed="true"><span>Enhanced visuals</span><span class="vj-meta">On</span></button>
         <button id="more-pilot" class="vj-row" type="button" aria-pressed="false"><span>Campus pilot</span><span class="vj-meta">Off</span></button>
         <button id="more-studies" class="vj-row" type="button" aria-haspopup="dialog"><span>Space previews</span><span class="vj-meta">Open</span></button>
         <button id="more-speed" class="vj-row" type="button" aria-pressed="false"><span>Slow inspection speed</span><span class="vj-meta" id="more-speed-label">Fast (9 m/s)</span></button>
@@ -487,7 +508,7 @@ export function createUI(root: HTMLElement): UIController {
       </div>
       <div class="vj-scroll" style="display:flex;flex-direction:column;gap:8px;">
         <p class="info-line">Vidya Jyothi Institute of Technology, Hyderabad — exterior campus walkthrough.</p>
-        <p class="vj-meta" style="margin:0;">This walkthrough uses the Revision 05 miniature. It shows the turns to the library and auditorium. Distances, façades, door positions and room layouts are approximate.</p>
+        <p class="vj-meta" style="margin:0;">This walkthrough uses the Revision 05 miniature. It shows the turns to the library and auditorium. Distances, façades, door positions and room layouts are approximate. Students and distant planting are illustrative.</p>
       </div>
     </section>
 
@@ -513,8 +534,12 @@ export function createUI(root: HTMLElement): UIController {
       <button id="tap-down" type="button" aria-label="Look down">▼</button>
     </div>
 
+    <button type="button" id="radar" hidden aria-label="Open full campus map">
+      <canvas id="radar-view" width="288" height="288" aria-hidden="true"></canvas>
+      <span aria-hidden="true">N</span>
+    </button>
     <div id="hud-hint" class="hud-hint">
-      WASD / Arrows: walk · Q/E or drag: look · More → Help for options
+      WASD or arrows to walk   ·   Drag to look   ·   Shift to run
     </div>
   `;
 
@@ -542,6 +567,27 @@ export function createUI(root: HTMLElement): UIController {
   const contextReloadBtn = el<HTMLButtonElement>('context-reload-btn');
 
   const hudTop = el('hud-top');
+  const radar = el<HTMLButtonElement>('radar');
+  const compass = el<HTMLCanvasElement>('radar-view');
+  radar.onclick = () => setMode('overview');
+  const weatherButtons = root.querySelectorAll<HTMLButtonElement>('[data-weather]');
+  function syncWeather() {
+    weatherButtons.forEach((button) => {
+      button.disabled = !app || !!currentRetry;
+      button.setAttribute('aria-pressed', String(app?.isArrivalEnabled() && button.dataset.weather === weather));
+    });
+  }
+  function changeWeather(next: Weather) {
+    if (!app) return;
+    weather = next;
+    app.setWeather(next);
+    if (!app.isArrivalEnabled()) setDaylight(true, false);
+    syncWeather();
+    announce(weatherLabels[next] + ' selected.');
+  }
+  weatherButtons.forEach((button) => {
+    button.onclick = () => changeWeather(readWeather(button.dataset.weather ?? null));
+  });
   const btnOverview = el<HTMLButtonElement>('btn-overview');
   const btnPlaces = el<HTMLButtonElement>('btn-places');
   const btnMore = el<HTMLButtonElement>('btn-more');
@@ -595,6 +641,37 @@ export function createUI(root: HTMLElement): UIController {
   const moreClose = el<HTMLButtonElement>('more-close');
   const moreHelp = el<HTMLButtonElement>('more-help');
   const moreDaylight = el<HTMLButtonElement>('more-daylight');
+  const moreActivity = el<HTMLButtonElement>('more-activity');
+  function syncActivity() {
+    const active = !!app?.isArrivalEnabled() && app.getActivity();
+    moreActivity.disabled = !app?.isArrivalEnabled();
+    moreActivity.setAttribute('aria-pressed', String(active));
+    moreActivity.querySelector('.vj-meta')!.textContent = active ? 'On' : 'Off';
+  }
+  moreActivity.onclick = () => {
+    if (!app) return;
+    app.setActivity(!app.getActivity());
+    syncActivity();
+  };
+  const saveView = el<HTMLButtonElement>('more-photo');
+  saveView.onclick = () => {
+    if (!app || !canvasEl) return;
+    // Capture immediately after drawing. The WebGL back buffer can then be discarded as usual.
+    app.renderNow();
+    const view = app.getMode() === 'overview' ? 'map' : app.isArrivalEnabled() ? weather : 'classic';
+    canvasEl.toBlob((blob) => {
+      if (!blob) {
+        announce('Unable to save this view.');
+        return;
+      }
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = 'VJITverse-' + view + '.jpg';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }, 'image/jpeg', 0.96);
+  };
   const morePilot = el<HTMLButtonElement>('more-pilot');
   const moreStudies = el<HTMLButtonElement>('more-studies');
   let preview: HTMLDialogElement | undefined;
@@ -608,6 +685,9 @@ export function createUI(root: HTMLElement): UIController {
   let nearDoor: 'library' | 'auditorium' | undefined;
   function updateDoor() {
     if (preview || openingPreview) return;
+    radar.hidden = !app || !entered || app.getMode() !== 'walk' || activePanel !== 'none';
+    if (app && !radar.hidden && window.innerWidth >= 760 && window.innerHeight > 480)
+      drawRadar(compass, app.campus, app.walk.getPose());
     const next =
       entered && app && app.getMode() === 'walk' && activePanel === 'none'
         ? doorInReach(app.campus, app.walk.getPose())
@@ -684,6 +764,7 @@ export function createUI(root: HTMLElement): UIController {
 
   const backgroundElements: (HTMLElement | null)[] = [
     canvasEl,
+    radar,
     hudTop,
     overviewLayer,
     placesPanel,
@@ -723,6 +804,14 @@ export function createUI(root: HTMLElement): UIController {
 
   function isPortraitViewport(): boolean {
     return Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight) < PORTRAIT_ASPECT_THRESHOLD;
+  }
+
+  // Allow a little room either side of the lettering on tall, narrow screens.
+  // A preview only lasts until the first look or movement.
+  function gatePreviewFov() {
+    const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+    const fit = 2 * Math.atan(0.997 / Math.max(0.1, aspect)) * 180 / Math.PI;
+    return Math.max(DEFAULT_SPAWN_LOCAL.portraitPreviewFov, Math.min(134, fit));
   }
 
   function setBackgroundInert(inert: boolean) {
@@ -778,9 +867,7 @@ export function createUI(root: HTMLElement): UIController {
   function ensureFallbackRegisterLoaded() {
     if (fallbackLoaded || anchors.length > 0) return;
     fallbackLoaded = true;
-    const base = import.meta.env.BASE_URL || './';
-    const normalized = base.endsWith('/') ? base : `${base}/`;
-    void fetch(`${normalized}campus/r05.json`, { cache: 'no-store' })
+    void fetch(getCampusAssetUrls().register, { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then(
         (
@@ -1507,6 +1594,7 @@ export function createUI(root: HTMLElement): UIController {
   function visitAnchor(id: string, gate?: 'boys' | 'girls'): { ok: boolean; reason?: string } {
     if (!app) return { ok: false, reason: 'Campus scene is not loaded yet.' };
     if (!entered) return { ok: false, reason: 'Enter campus first.' };
+    if (id === 'G0') return resetToG0();
     const item = getDirectoryItems().find((x) => x.id === id);
     const anchor = item?.anchor;
     if (!item || !anchor) return { ok: false, reason: `Unknown place "${id}".` };
@@ -1559,8 +1647,7 @@ export function createUI(root: HTMLElement): UIController {
     syncSelectionStates();
     setPanel('none');
 
-    const g0 = anchors.find((a) => a.id === 'G0');
-    const widened = applyPreviewFovIfPortrait(g0?.portraitPreviewFov);
+    const widened = applyPreviewFovIfPortrait(gatePreviewFov());
     const msg = res.usedFallback
       ? 'You’re near Main gate (adjusted to clear ground)'
       : widened
@@ -1787,6 +1874,10 @@ export function createUI(root: HTMLElement): UIController {
   canvasEl?.addEventListener('lostpointercapture', endMapPan);
 
   // Entry & global event wiring
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Tab') document.body.classList.add('keyboard-focus');
+  });
+  window.addEventListener('pointerdown', () => document.body.classList.remove('keyboard-focus'));
   entryBrowseBtn.addEventListener('click', openEntryDirectory);
   entryDirBack.addEventListener('click', closeEntryDirectory);
   entrySearchInput.addEventListener('input', renderEntryDirectory);
@@ -1814,12 +1905,9 @@ export function createUI(root: HTMLElement): UIController {
     syncSelectionStates();
     setPanel('none');
 
-    const g0 = anchors.find((a) => a.id === 'G0');
-    const widened = applyPreviewFovIfPortrait(g0?.portraitPreviewFov);
+    const widened = applyPreviewFovIfPortrait(gatePreviewFov());
     if (widened) {
       showArrivalCue('Main gate · Wide title preview', true);
-    } else {
-      showArrivalCue('You’re at Main gate', false);
     }
     announce('Started at Main gate looking down the avenue.');
     focusElement(canvasEl);
@@ -1952,6 +2040,8 @@ export function createUI(root: HTMLElement): UIController {
     root.querySelectorAll<HTMLInputElement>('input[name="vj-style"]').forEach((r) => {
       r.checked = r.value === (active ? 'daylight' : 'classic');
     });
+    syncWeather();
+    syncActivity();
     if (persist) saveVisualStyle(active ? 'daylight' : 'classic');
   }
   moreDaylight.addEventListener('click', () => setDaylight(!app?.isArrivalEnabled(), true));
@@ -2097,7 +2187,9 @@ export function createUI(root: HTMLElement): UIController {
     clearSavedVisualStyle();
     clearSavedPreset();
     applyQualityPreset('conservative', false);
-    setDaylight(true, false);
+    app?.setActivity(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    changeWeather('day');
+    syncActivity();
     setPilotEnabled(false);
     syncGateStudyUi();
     chkColliders.checked = false;
@@ -2208,6 +2300,9 @@ export function createUI(root: HTMLElement): UIController {
   });
 
   window.addEventListener('resize', () => {
+    if (app && !entered) {
+      app.walk.setPreviewFov(isPortraitViewport() ? gatePreviewFov() : null);
+    }
     if (app && app.getMode() === 'overview') {
       app.setOverviewInsets(computeOverviewInsets());
       updateOverviewProjection();
@@ -2265,6 +2360,10 @@ export function createUI(root: HTMLElement): UIController {
 
   return {
     setLoading: (label: string, fraction: number | null) => {
+      entryOverlay.classList.remove('is-ready');
+      weatherButtons.forEach((button) => {
+        button.disabled = true;
+      });
       currentRetry = null;
       entered = false;
       errorBox.hidden = true;
@@ -2288,7 +2387,9 @@ export function createUI(root: HTMLElement): UIController {
       if (!entryDirOpen) focusElement(entryTitle);
     },
     setReady: () => {
+      entryOverlay.classList.add('is-ready');
       currentRetry = null;
+      syncWeather();
       errorBox.hidden = true;
       progressFill.classList.remove('indeterminate');
       progressFill.style.width = '100%';
@@ -2300,6 +2401,7 @@ export function createUI(root: HTMLElement): UIController {
     },
     setError: (message: string, onRetry: () => void) => {
       currentRetry = onRetry;
+      weatherButtons.forEach(button => { button.disabled = true; });
       entered = false;
       entryOverlay.classList.remove('hidden');
       setBackgroundInert(true);
@@ -2323,6 +2425,8 @@ export function createUI(root: HTMLElement): UIController {
     },
     attachApp: (nextApp: CampusSceneApp) => {
       app = nextApp;
+      // Frame the sign before the first title render, including on portrait phones.
+      if (isPortraitViewport()) nextApp.walk.setPreviewFov(gatePreviewFov());
       if (savedPreset !== 'conservative') {
         nextApp.setQualityPreset(savedPreset);
       }
@@ -2379,7 +2483,7 @@ export function createUI(root: HTMLElement): UIController {
     setPointerLocked: (locked: boolean) => {
       hudHint.textContent = locked
         ? 'Mouse look active · Press Esc to release · WASD / Arrows to walk'
-        : 'WASD / Arrows: walk · Q/E or drag: look · More → Help for options';
+        : 'WASD or arrows to walk   ·   Drag to look   ·   Shift to run';
     },
     updateDoor,
     onWalkInput: () => {
