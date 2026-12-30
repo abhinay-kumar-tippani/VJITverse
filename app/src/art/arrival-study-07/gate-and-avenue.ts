@@ -7,12 +7,15 @@ import { random } from '../arrival-v1/surfaces';
  * Crossings (`Avenue_kerbs_and_crossings_3`), the rest of the road (`z < -96.5`),
  * ground raycasting, map geometry, and every other road stay 100% untouched.
  */
-export function buildMaskedCentreDashesGeometry(mesh: T.Mesh): T.BufferGeometry | null {
+export function buildMaskedCentreDashesGeometry(mesh: T.Mesh, pathRoot?: T.Object3D): T.BufferGeometry | null {
   const g = mesh.geometry;
   const pos = g.getAttribute('position');
   const idx = g.index;
   if (!pos || !idx) return null;
   const v = new T.Vector3();
+  const toPlan = pathRoot
+    ? pathRoot.matrixWorld.clone().invert().multiply(mesh.matrixWorld)
+    : mesh.matrixWorld;
   const keep: number[] = [];
   for (let i = 0; i < idx.count; i += 3) {
     const a = idx.getX(i);
@@ -20,7 +23,7 @@ export function buildMaskedCentreDashesGeometry(mesh: T.Mesh): T.BufferGeometry 
     const c = idx.getX(i + 2);
     let cz = 0;
     for (const k of [a, b, c]) {
-      v.fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld);
+      v.fromBufferAttribute(pos, k).applyMatrix4(toPlan);
       cz += v.z;
     }
     cz /= 3;

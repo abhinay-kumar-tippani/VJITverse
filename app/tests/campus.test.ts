@@ -76,6 +76,19 @@ describe('VJITverse R05 campus contract', () => {
     expect(rootById.size).toBe(26);
   });
 
+  it('rejects invalid plan factors and lets a later measurement replace one dimension', () => {
+    const state = createMockCampusScene();
+    const plan = { baseRevision: '05', planScaleXZ: 1.25, groups: { R8: { widthM: 44 } } };
+    for (const planScaleXZ of [0, -1, Infinity, NaN, '1.25', null]) {
+      expect(() => applyCampusOverrides(state, { ...plan, planScaleXZ })).toThrow(/planScaleXZ/);
+    }
+    applyCampusOverrides(state, plan);
+    expect(state.resolvedGroups.get('R8')).toMatchObject({ widthM: 44, depthM: 73.75 });
+    expect(state.rootById.get('R8')!.scale.toArray()).toEqual([44 / 37, 1, 1.25]);
+    applyCampusOverrides(state, { baseRevision: '05', groups: {} });
+    expect(state.rootById.get('R8')!.scale.toArray()).toEqual([1, 1, 1]);
+  });
+
   it('reproduces R05 baseline with empty overrides and applies edits idempotently', () => {
     const state = createMockCampusScene();
     const r8Base = state.rootById.get('R8')!;

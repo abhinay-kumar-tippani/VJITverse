@@ -1,8 +1,9 @@
 import { makePalmCrowns } from '../src/art/world/palms';
 import { detailedEntrance } from '../src/art/world/entrance';
-import { promenadePose, promenades } from '../src/art/world/students';
+import { campusPromenades, promenadePose, promenades } from '../src/art/world/students';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { installCampusDetails } from '../src/campus-details';
@@ -11,12 +12,14 @@ import {
   CampusRegister,
   CampusState,
   applyCampusOverrides,
+  checkJoinWarnings,
   indexCampusRoots,
+  localToWorldXZ,
 } from '../src/campus';
 import { createPlazaPilot, ePiers, plazaTread } from '../src/pilot-plaza';
 import { coverPlan, doorInReach, shedWall } from '../src/entrances';
 import { canPlaceOutside, collectPilotGroundMeshes, createGroundSampler } from '../src/scene';
-import { ANCHOR_DEFS } from '../src/anchors';
+import { ANCHOR_DEFS, resolveAnchors } from '../src/anchors';
 import {
   FALLBACK_DIRECTORY_RECORDS,
   PLACES_CATALOG,
@@ -35,6 +38,7 @@ const glbPath = path.join(repoRoot, 'assets/r05/VJITverse-Miniature.glb');
 const registerPath = path.join(repoRoot, 'campus/r05.json');
 const register = JSON.parse(fs.readFileSync(registerPath, 'utf8')) as CampusRegister;
 
+const shippedPlan = JSON.parse(fs.readFileSync(path.join(repoRoot, 'campus/overrides.json'), 'utf8'));
 let rawGlbBuffer: ArrayBuffer;
 
 async function parseShippedGlb(): Promise<THREE.Group> {
@@ -216,6 +220,108 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
     }
     expect(failures).toEqual([]);
   });
+
+  it('enlarges all twelve buildings once while retaining heights, the gate, courts and bridge joins', async () => {
+    const campus = buildLiveState(await parseShippedGlb());
+    const roots = campus.rootById;
+    const before = new Map([...roots].map(([id, root]) => [
+      id, new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()),
+    ]));
+    applyCampusOverrides(campus, shippedPlan);
+    applyCampusOverrides(campus, shippedPlan);
+    expect(checkJoinWarnings(campus)).toEqual([]);
+    let buildings = 0;
+    for (const [id, group] of campus.resolvedGroups) {
+      const original = before.get(id)!;
+      const size = new THREE.Box3().setFromObject(roots.get(id)!).getSize(new THREE.Vector3());
+      expect(size.y, id).toBeCloseTo(original.y, 4);
+      if (group.floorsIncludingGround) {
+        buildings++;
+        expect(group.floorsIncludingGround).toBe(register.groups[id].floorsIncludingGround);
+        expect(size.x, id).toBeCloseTo(original.x * 1.25, 4);
+        expect(size.z, id).toBeCloseTo(original.z * 1.25, 4);
+        expect(group.widthM).toBeCloseTo(register.groups[id].draftWidthM! * 1.25);
+        expect(group.depthM).toBeCloseTo(register.groups[id].draftDepthM! * 1.25);
+      } else if (id === 'G0' || group.category === 'court' || id === 'F') {
+        expect(size.distanceTo(original), id).toBeLessThan(0.001);
+      }
+    }
+    expect(buildings).toBe(12);
+    expect(roots.get('G0')!.position).toEqual(campus.baselineById.get('G0')!.position);
+    const edge = (id: string, side: number) => {
+      const g = campus.resolvedGroups.get(id)!;
+      return g.origin[2] + side * g.depthM! / 2;
+    };
+    for (const [id, wing, side] of [['L1', 'N', -1], ['L2', 'S', 1]] as const) {
+      expect(campus.resolvedGroups.get(id)!.deckFloorIndices).toEqual([2, 3]);
+      expect(edge('C', side)).toBeCloseTo(edge(id, -side));
+      expect(edge(id, side)).toBeCloseTo(edge(wing, -side));
+    }
+  });
+
+  it('keeps the deployed roads, visits, student paths, door turns and hostel entrances open', async () => {
+    const model = await parseShippedGlb();
+    const campus = applyCampusOverrides(buildLiveState(model), shippedPlan);
+    const roots = campus.rootById;
+    const roads = roots.get('PATH')!;
+    const project = ([x, z]: [number, number]) => localToWorldXZ(roads, x, z);
+    const canvas = { getContext: () => ({ fillText() {}, fillRect() {}, strokeRect() {} }) };
+    vi.stubGlobal('document', { createElement: () => canvas });
+    const changes = installCampusDetails(campus);
+    const plaza = createPlazaPilot(campus);
+    try {
+      plaza.setEnabled(true);
+      model.updateMatrixWorld(true);
+      const live = buildCollisionWorld(campus, {
+        includePlazaPilotColliders: true, includeWingsPilotColliders: true, includeBktPilotColliders: true,
+      });
+      const ground = createGroundSampler(
+        [roots.get('BASE')!, roads, ...changes.ground], collectPilotGroundMeshes(roots), () => true
+      );
+      const anchors = resolveAnchors(campus, { collisionWorld: live, sampleGround: ground });
+      const visits = anchors.filter(a => a.id !== 'R3' && a.id !== 'HS');
+      expect(visits).toHaveLength(21);
+      for (const a of visits) {
+        if (a.id === 'HG') expect(a.gateChoices).toHaveLength(2);
+        for (const dest of a.gateChoices ?? [a]) {
+          expect(dest.approachValid, dest.id).toBe(true);
+          const [x, z] = dest.approachWorldXZ!;
+          expect(isPositionWalkable(live, x, z, ground), dest.id).toBe(true);
+        }
+      }
+      for (const [name, road] of Object.entries(register.roads)) {
+        // Let the test worker report progress between CPU-heavy raycast sweeps.
+        await setImmediate();
+        walkPolyline(live, ground, road.lineWorldXZm.map(project), 0.45, name);
+      }
+      for (const z of [-238, -191])
+        walkPolyline(live, ground, [project([-24, z]), project([-50, z])], 0.4, 'underpass');
+      for (const z of [-329.75, -347.25])
+        walkPolyline(live, ground, [project([-52, z]), project([-85, z])], 0.4, 'hostel');
+      expect(resolveMove(live, ...project([-75, -330]), 0, -20, ground).blocked).toBe(true);
+      for (const route of campusPromenades(roads)) {
+        const length = 2 * (route[1] - route[2] + Math.PI * route[3]);
+        for (let d = 0; d < length; d += 0.5) {
+          const { x, z } = promenadePose(route, d);
+          expect(isPositionWalkable(live, x, z, ground), 'student at ' + [x, z]).toBe(true);
+        }
+      }
+      for (const [name, yaw, points] of [
+        ['library', 0, [[33.2, -57.5], [13.5, -57.5], [13.5, -61.45]]],
+        ['auditorium', -Math.PI / 2, [[14.1, -318.61], [14.1, -341], [18.64, -341], [18.64, -347.87], [22.55, -347.87]]],
+      ] as const) {
+        const route = points.map(([x, z]) => project([x, z]));
+        const { endX: x, endZ: z } = walkPolyline(live, ground, route, 0.18, name);
+        expect(doorInReach(campus, { x, z, yaw, pitch: 0 })).toBe(name);
+      }
+      const roof = new THREE.Box3().setFromObject(changes.cover);
+      expect(roof.max.x).toBeCloseTo(project([shedWall.face, 0])[0], 3);
+    } finally {
+      plaza.dispose();
+      changes.dispose();
+      vi.unstubAllGlobals();
+    }
+  }, 90000);
 
   it('preserves 26 roots, 23 directory entries, 18 roads, and excludes J, Y, R9-R13 and U1-U3', () => {
     expect(state.rootById.size).toBe(26);
@@ -459,8 +565,10 @@ describe('Stage 06 layout topology invariants (R05 GLB)', () => {
         for (const points of routes) {
           walkPolyline(live, ground, [...points, ...points.slice(0, -1).reverse()], 0.18, 'approach');
         }
-        for (const [name, road] of Object.entries(register.roads))
+        for (const [name, road] of Object.entries(register.roads)) {
+          await setImmediate();
           walkPolyline(live, ground, road.lineWorldXZm, 0.4, name);
+        }
         for (const [x, z, dx, dz] of [
           [13.5, -61.45, 0, -1],
           [22.55, -347.87, 1, 0],

@@ -34,6 +34,10 @@ export function sanitizeRuntimeOverrides(rawOverrides, register) {
     );
   }
   const cleanGroups = {};
+  const { planScaleXZ } = rawOverrides;
+  if (planScaleXZ !== undefined && (!Number.isFinite(planScaleXZ) || planScaleXZ <= 0)) {
+    throw new Error('planScaleXZ must be a positive finite number.');
+  }
   const srcGroups =
     rawOverrides.groups && typeof rawOverrides.groups === 'object' && !Array.isArray(rawOverrides.groups)
       ? rawOverrides.groups
@@ -53,6 +57,7 @@ export function sanitizeRuntimeOverrides(rawOverrides, register) {
   }
   return {
     baseRevision: rawOverrides.baseRevision,
+    ...(planScaleXZ !== undefined ? { planScaleXZ } : {}),
     groups: cleanGroups,
   };
 }

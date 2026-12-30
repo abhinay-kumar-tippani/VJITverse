@@ -241,6 +241,12 @@ body:not(.keyboard-focus) .vj-ui :is(#enter-btn, #entry-title):focus-visible {
   width: 100%;
   height: 100%;
 }
+/* Large touch screens show both controls. Keep the map clear of the stick. */
+#touch-stick.visible ~ #radar {
+  left: max(14px, env(safe-area-inset-left));
+  bottom: calc(max(18px, env(safe-area-inset-bottom)) + 114px);
+  width: 96px;
+}
 #radar span {
   position: absolute;
   top: 3px;

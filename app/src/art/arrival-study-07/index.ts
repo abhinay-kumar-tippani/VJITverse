@@ -159,7 +159,7 @@ export function createArrivalStudy07(
         if (!(m instanceof T.Mesh) || !(m.material instanceof T.MeshStandardMaterial)) return;
         // Reversibly mask unverified white centre dashes over the photographed entrance stretch.
         if (id === 'PATH' && m.name === 'PATH____East_avenue_3') {
-          if (!dashesCopy) dashesCopy = buildMaskedCentreDashesGeometry(m);
+          if (!dashesCopy) dashesCopy = buildMaskedCentreDashesGeometry(m, pathRoot);
           if (dashesCopy) swap(m, 'geometry', dashesCopy);
           return;
         }

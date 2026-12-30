@@ -9,6 +9,12 @@ import { R05_TRUNK_FOOTPRINTS } from './trunks';
 type Prop = [host: string, label: string, x: number, z: number, width: number, depth: number];
 export function siteProps(campus: CampusState): Prop[] {
   const axis = campus.register.roads['lawn-north'].lineWorldXZm[0][1];
+  // Only the outer wall runs need to reach the new site edges. The opening,
+  // booth, sign and pier retain their original dimensions.
+  const extra = Math.max(0, (campus.appliedOverrides.planScaleXZ ?? 1) - 1);
+  const extensions: Prop[] = extra ? [-60, 11.28].map(end => [
+    'G0', 'Entrance wall extension', end * (1 + extra / 2), -0.145, Math.abs(end) * extra, 0.39,
+  ]) : [];
   return [
     ['TREES', 'East boundary wall', 42.45, -131, 0.36, 36],
     ['TREES', 'Closed side gate', 43.38, axis, 0.52, 13.6],
@@ -20,6 +26,7 @@ export function siteProps(campus: CampusState): Prop[] {
     ['R6', 'Health Center surround', -10.12, 8.95, 0.32, 2.18],
     ['R4', 'Entrance handrail', 26.56, 17.62, 0.12, 1.42],
     ...[-7.5, 7.6].flatMap((x) => [-11, 11].map((z) => ['G', 'Lawn bench', x, z, 2.22, 0.76] as Prop)),
+    ...extensions,
   ];
 }
 type Box = (color: number, x: number, y: number, z: number, w: number, h: number, d: number) => void;
@@ -116,6 +123,14 @@ export function addSiteFinishes(
     }
     if (m.name === 'K____Removable_sheet_roof_1') tint(m, 0x627e74);
     if (m.name === 'K____Removable_sheet_roof_2') tint(m, 0x82988a);
+  });
+  const walls = props.filter(([, name]) => name === 'Entrance wall extension');
+  if (walls.length) batch('G0', 'Front boundary', (b) => {
+    for (const [, , x, z, w, d] of walls) {
+      b(0xe7e0d1, x, 0.99, z, w, 1.92, d);
+      b(0x94897a, x, 0.22, z, w, 0.36, d + 0.06);
+      b(0xcebfaa, x, 2.04, z, w, 0.18, d + 0.14);
+    }
   });
   batch('G0', 'Booth trim', (b) => {
     for (const x of [-9.27, -6.87]) b(0xd7d2ca, x, 1.71, 1.43, 0.14, 1.41, 0.28);

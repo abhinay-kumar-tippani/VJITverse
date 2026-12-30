@@ -75,7 +75,9 @@ export function createCampusDaylight(
   const noise = surfaceNoise();
   const sky = makeSky(noise);
   const horizon = makeHorizon();
-  const road = pavement(renderer, noise);
+  const path = campus.rootById.get('PATH')!;
+  const road = pavement(renderer, noise, path);
+  const planPoint = new T.Vector3();
   const lens = createLens(renderer);
   const front = new T.Vector3(),
     gateFrame = new T.Vector3();
@@ -83,8 +85,6 @@ export function createCampusDaylight(
   const viewport = new T.Vector2();
   const origin = campus.rootById.get('G0')!;
   const skirt = horizonSkirt();
-  skirt.position.set(-20, -0.14, -185);
-  skirt.scale.set(1.25, 1, 1.25);
 
   const r8Root = campus.rootById.get('R8')!;
   const windows = windowReturns(r8Root);
@@ -157,7 +157,9 @@ export function createCampusDaylight(
     currentZoneId = zone.id;
     currentZonePreset = preset;
     const inAvenue = arrivalStudyEnabled && zone.id === 'arrival';
-    const z = inAvenue ? (gateFocus ? { cx: 32, cz: -15, half: 31 } : STUDY_ARRIVAL_SHADOW) : zone;
+    const tight = inAvenue && gateFocus;
+    const z = inAvenue ? (tight ? { cx: 32, cz: -15, half: 31 } : STUDY_ARRIVAL_SHADOW) : zone;
+    const half = tight ? z.half : z.half * path.scale.x;
     const s =
       arrivalStudyEnabled && zone.id === 'arrival' && study07
         ? study07.arrivalShadow
@@ -171,13 +173,14 @@ export function createCampusDaylight(
       s.bias = gateFocus ? -0.00016 : -0.00045;
     }
     Object.assign(s.camera, {
-      left: -z.half,
-      right: z.half,
-      top: z.half,
-      bottom: -z.half,
+      left: -half,
+      right: half,
+      top: half,
+      bottom: -half,
     });
     s.camera.updateProjectionMatrix();
     sun.target.position.set(z.cx, 0, z.cz);
+    if (!tight) path.localToWorld(sun.target.position);
     sun.position.copy(sun.target.position).add(sunOffset(weather));
     sun.target.updateMatrixWorld(true);
     sun.updateMatrixWorld(true);
@@ -225,6 +228,10 @@ export function createCampusDaylight(
       if (item) swap(item, 'visible', false);
     }
     attach(scene, sky.dome);
+    horizon.mesh.position.copy(path.position);
+    horizon.mesh.scale.copy(path.scale);
+    skirt.position.set(-20, -0.14, -185).applyMatrix4(path.matrixWorld);
+    skirt.scale.set(1.25 * path.scale.x, 1, 1.25 * path.scale.z);
     attach(scene, horizon.mesh);
     attach(scene, skirt);
 
@@ -355,6 +362,7 @@ export function createCampusDaylight(
 
       // Open-air campus probe centred over central lawn/avenue sky+foliage for smooth block reflections.
       campusProbe.position.set(16.0, 7.5, -185.0);
+      path.localToWorld(campusProbe.position);
       campusProbe.update(renderer, scene);
       probesReady = true;
     } finally {
@@ -407,10 +415,12 @@ export function createCampusDaylight(
     // overlap prevents unnecessary shadow passes if we pause near its edge.
     const focused = gateFocus;
     gateFocus = arrivalStudyEnabled && Math.hypot(playerX - 33.2, playerZ) < (focused ? 31 : 23);
+    // Shadow zone centres and hysteresis are authored in the source road plan.
+    path.worldToLocal(planPoint.set(playerX, 0, playerZ));
     if (active) {
       // Lightweight zone check: only re-bake static shadow map when crossing into a new campus zone.
       const preset = rig.getPreset();
-      const next = pickZone(playerX, playerZ, currentZoneId);
+      const next = pickZone(planPoint.x, planPoint.z, currentZoneId);
       if (focused !== gateFocus || next.id !== currentZoneId || preset !== currentZonePreset) {
         applyZoneShadow(next, preset);
       }
@@ -418,7 +428,7 @@ export function createCampusDaylight(
     }
     active = true;
     try {
-      apply(playerX, playerZ);
+      apply(planPoint.x, planPoint.z);
     } catch (error) {
       suspend();
       throw error;
@@ -492,7 +502,7 @@ export function createCampusDaylight(
       view.updateProjectionMatrix();
       try {
         if (activity) {
-          students ??= makeStudents(sampleGround);
+          students ??= makeStudents(sampleGround, path);
           if (!students.group.parent) scene.add(students.group);
           view.updateMatrixWorld();
           visiblePeople = students.update(elapsed, view);

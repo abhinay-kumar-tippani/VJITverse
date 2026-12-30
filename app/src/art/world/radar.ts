@@ -19,6 +19,12 @@ export function drawRadar(canvas: HTMLCanvasElement, campus: CampusState, pose: 
   };
   c.lineJoin = 'round';
   c.lineCap = 'round';
+  c.save();
+  const path = campus.resolvedGroups.get('PATH');
+  if (path) {
+    c.translate(path.origin[0], path.origin[2]);
+    c.scale(path.scaleX, path.scaleZ);
+  }
   for (const road of Object.values(campus.register.roads)) {
     c.beginPath();
     polygon(road.lineWorldXZm);
@@ -29,6 +35,7 @@ export function drawRadar(canvas: HTMLCanvasElement, campus: CampusState, pose: 
     c.strokeStyle = '#6c7771';
     c.stroke();
   }
+  c.restore();
   const labels: Record<string, string> = { R8: 'A', R7: 'B', S: 'S', C: 'C', N: 'N', R5: 'D', R4: 'E', K: 'K' };
   for (const [id, group] of campus.resolvedGroups) {
     const shape = campus.register.groups[id];

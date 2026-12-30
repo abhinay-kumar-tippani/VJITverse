@@ -5,7 +5,8 @@ const waterLevel = 0.196;
 
 // Shared world-space signal across the road, gate threshold and other paths.
 // Reuse the current geometry, normals, crossing paint and metric UVs.
-export function pavement(renderer: T.WebGLRenderer, noise: T.Texture) {
+export function pavement(renderer: T.WebGLRenderer, noise: T.Texture, path: T.Object3D) {
+  const toPlan = new T.Matrix4();
   const reflected = new T.PerspectiveCamera();
   const target = new T.WebGLRenderTarget(1, 1);
   const matrix = new T.Matrix4();
@@ -28,6 +29,7 @@ export function pavement(renderer: T.WebGLRenderer, noise: T.Texture) {
     material.onBeforeCompile = (shader, r) => {
       base.call(material, shader, r);
       Object.assign(shader.uniforms, {
+        toRoadPlan: { value: toPlan },
         patchMap: { value: noise },
         rain: wet,
         reflection: mirror,
@@ -37,7 +39,7 @@ export function pavement(renderer: T.WebGLRenderer, noise: T.Texture) {
         `
         uniform sampler2D patchMap, reflection;
         uniform float rain;
-        uniform mat4 mirrorVP;
+        uniform mat4 mirrorVP, toRoadPlan;
       ` +
         shader.fragmentShader
           .replace(
@@ -47,10 +49,11 @@ export function pavement(renderer: T.WebGLRenderer, noise: T.Texture) {
         vec3 patchA = texture2D(patchMap, road * vec2(.095,.063)).rgb;
         vec3 patchB = texture2D(patchMap, road.yx * .31 + patchA.rg * .055).rgb;
         vec3 grit = texture2D(patchMap, road * 1.05).rgb;
-        float centre = 33.2 + 1.6*smoothstep(109.,164.,-road.y)+1.2*smoothstep(164.,242.,-road.y);
-        float side = abs(road.x - centre);
+        vec2 plan = (toRoadPlan * vec4(vVjWp, 1.)).xz;
+        float centre = 33.2 + 1.6*smoothstep(109.,164.,-plan.y)+1.2*smoothstep(164.,242.,-plan.y);
+        float side = abs(plan.x - centre);
         float edge = smoothstep(3.1,4.05,side) * (1.-smoothstep(4.3,5.,side));
-        float shoulder = edge * (1.-smoothstep(2.,6.,road.y)) * smoothstep(-330.,-320.,road.y);
+        float shoulder = edge * (1.-smoothstep(2.,6.,plan.y)) * smoothstep(-330.,-320.,plan.y);
         float mottling = (patchA.r-.5)*.32 + (patchB.g-.5)*.25 + (grit.b-.5)*.27;
         diffuseColor.rgb *= 1.+mottling;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.25,.16,.089), shoulder*patchB.r*.6);
@@ -83,6 +86,7 @@ export function pavement(renderer: T.WebGLRenderer, noise: T.Texture) {
   // Mirror the camera across the pavement. Replacing the projection near plane
   // clips out the underside of the model. One low-resolution view covers all puddles.
   function update(scene: T.Scene, camera: T.PerspectiveCamera, weather: Weather) {
+    toPlan.copy(path.matrixWorld).invert();
     wet.value = weather === 'rain' ? 1 : 0;
     if (!wet.value) return;
     renderer.getDrawingBufferSize(resolution);

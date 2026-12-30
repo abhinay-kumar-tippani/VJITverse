@@ -428,10 +428,10 @@ function buildBaselineOffsetFallbacks(
   out.push(unscaledCurrent);
 
   // 2. Original baseline world approach (handles small origin shifts when the road itself didn't move)
-  const baselineWorld: [number, number] = [
-    def.originXYZm[0] + offsetLocalXZ[0],
-    def.originXYZm[2] + offsetLocalXZ[1],
-  ];
+  const path = state.rootById.get('PATH');
+  const bx = def.originXYZm[0] + offsetLocalXZ[0];
+  const bz = def.originXYZm[2] + offsetLocalXZ[1];
+  const baselineWorld: [number, number] = path ? localToWorldXZ(path, bx, bz) : [bx, bz];
   out.push(baselineWorld);
 
   // 3. Stepped offsets along the line between the building edge and baseline/current approach
@@ -590,10 +590,12 @@ export function resolveAnchors(
     } else if (def.approachLocalXZ) {
       const parentId = def.approachParentId ?? def.id;
       const parentRoot = state.rootById.get(parentId) ?? root;
+      // Visits to fixed-size courts still start on the repositioned roads.
+      const approachScale = grp.category === 'court' ? (state.appliedOverrides.planScaleXZ ?? 1) : 1;
       const primary = localToWorldXZ(
         parentRoot,
-        def.approachLocalXZ[0],
-        def.approachLocalXZ[1]
+        def.approachLocalXZ[0] * approachScale,
+        def.approachLocalXZ[1] * approachScale
       );
       const aimWorldXZ = def.aimLocalXZ
         ? localToWorldXZ(parentRoot, def.aimLocalXZ[0], def.aimLocalXZ[1])

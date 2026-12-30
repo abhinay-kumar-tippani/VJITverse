@@ -200,12 +200,13 @@ export function collectPilotGroundMeshes(
   const r7Root = rootById.get('R7');
   if (r7Root) {
     const r7Box = new THREE.Box3();
+    const front = localToWorldXZ(r7Root, 19.4, 0)[0];
     r7Root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !(obj.material instanceof THREE.MeshStandardMaterial)) return;
       const mn = obj.material.name || '';
       if (mn.includes('Slate') || mn.includes('Metal')) {
         r7Box.setFromObject(obj);
-        if (r7Box.max.x > 16.9 && r7Box.min.y < 0.6) {
+        if (r7Box.max.x > front && r7Box.min.y < 0.6) {
           // Tall canopy columns share Metal; pilotMaxY caps pilot hits so only step treads count.
           pilotGroundMeshes.push(obj);
         }
@@ -883,8 +884,11 @@ export async function createCampusSceneApp(
     getBktStats: () => bktPilot.getStats(),
     getWingsStats: () => wingsPilot.getStats(),
     applyOverridesAndRebuild: (raw: unknown): OverrideRebuildResult => {
+      // A group-only diagnostic edit or reset must keep the deployed site plan.
+      const edit = raw && typeof raw === 'object' && !Array.isArray(raw)
+        ? { planScaleXZ: overrides.planScaleXZ, ...raw } : raw;
       arrival?.suspend(true);
-      applyCampusOverrides(campus, raw);
+      applyCampusOverrides(campus, edit);
       details.refreshCover();
       rebuildCollisionAndDebug();
 

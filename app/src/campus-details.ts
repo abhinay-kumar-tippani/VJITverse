@@ -289,6 +289,9 @@ export function installCampusDetails(campus: CampusState) {
     const plan = coverPlan(campus);
     if (!plan) return;
     const { posts, centre, path } = plan;
+    // This roof is built in world space. Match the post span while keeping
+    // the original eave and ridge heights.
+    const across = roots.get('TREES')!.scale.x;
     const { box, finish, put } = parts(cover);
     for (let i = 1; i < path.length; i++) {
       const [x0, z0] = path[i - 1],
@@ -298,10 +301,10 @@ export function installCampusDetails(campus: CampusState) {
         len = z0 - z1;
       const run = (col: number, dx: number, y: number, w: number, h: number, slope = 0) => {
         const m = new THREE.Matrix4().set(
-          w,
+          w * across,
           0,
           x0 - x1,
-          mid + dx,
+          mid + dx * across,
           w * slope,
           h,
           0,
@@ -327,7 +330,7 @@ export function installCampusDetails(campus: CampusState) {
     for (const [px, pz] of posts) {
       box(steel, px, 2.3, pz, 0.13, 4.6, 0.13);
       box(0xaaa692, px, 0.31, pz, 0.26, 0.62, 0.26);
-      if (px < centre()) box(steel, centre() + 0.08, 4.41, pz, 2.88, 0.23, 0.14);
+      if (px < centre()) box(steel, centre() + 0.08 * across, 4.41, pz, 2.88 * across, 0.23, 0.14);
     }
     span = finish('Covered walkway');
     cover.updateMatrixWorld(true);

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { localToWorldXZ } from '../../campus';
 import type { GroundSampler } from '../../collision';
 
 // Closed paths on the paved strips. The small arcs at the ends let a person
@@ -81,7 +82,16 @@ const visitors = [
   [5, 3.5, 0.97, 1.14, 0xa7513b],
 ] as const;
 
-export function makeStudents(ground: GroundSampler) {
+// Transform the paths, never the people. Walking speed and stride stay in metres.
+export function campusPromenades(path: T.Object3D) {
+  return promenades.map(([x, z, end, r]) => {
+    const [wx, wz] = localToWorldXZ(path, x, z);
+    return [wx, wz, localToWorldXZ(path, x, end)[1], r * path.scale.x] as const;
+  });
+}
+
+export function makeStudents(ground: GroundSampler, pathRoot?: T.Object3D) {
+  const routes = pathRoot ? campusPromenades(pathRoot) : promenades;
   const group = new T.Group();
   group.name = 'Campus / pedestrians';
   const cloth = new T.MeshLambertMaterial({ vertexColors: true });
@@ -274,7 +284,7 @@ export function makeStudents(ground: GroundSampler) {
   const worldMatrix = new T.Matrix4();
   // Sample both directions of each loop, including its end caps, once.
   // The two sides of a kerb can have different heights.
-  const heightProfiles = promenades.map((route) => {
+  const heightProfiles = routes.map((route) => {
     const length = 2 * (route[1] - route[2] + Math.PI * route[3]);
     const count = Math.ceil(length / 0.75);
     const heights = new Float32Array(count);
@@ -294,7 +304,7 @@ export function makeStudents(ground: GroundSampler) {
     for (let i = 0; i < visitors.length; i++) {
       const [path, initial, scale, speed, tint] = visitors[i];
       const dist = initial + seconds * speed;
-      const route = promenades[path];
+      const route = routes[path];
       const { x, z, angle } = promenadePose(route, dist);
       point.set(x, 1, z);
       if (camera.position.distanceToSquared(point) > 115 * 115) continue;

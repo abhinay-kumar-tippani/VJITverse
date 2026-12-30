@@ -67,6 +67,8 @@ export interface GroupOverride {
 
 export interface CampusOverrides {
   baseRevision: string;
+  /** Horizontal layout factor around G0. Absolute measurements in groups take precedence. */
+  planScaleXZ?: number;
   groups: Record<string, GroupOverride>;
 }
 
@@ -141,6 +143,10 @@ export function validateOverrides(
     throw new Error('Overrides "groups" field must be an object keyed by Map ID.');
   }
 
+  const { planScaleXZ } = obj;
+  if (planScaleXZ !== undefined && (!isFiniteNumber(planScaleXZ) || planScaleXZ <= 0)) {
+    throw new Error('planScaleXZ must be a positive finite number.');
+  }
   const groups: Record<string, GroupOverride> = {};
   for (const [id, entryRaw] of Object.entries(obj.groups as Record<string, unknown>)) {
     const def = register.groups[id];
@@ -220,6 +226,7 @@ export function validateOverrides(
 
   return {
     baseRevision: register.revision,
+    ...(planScaleXZ !== undefined ? { planScaleXZ } : {}),
     groups,
   };
 }
@@ -297,6 +304,8 @@ export function applyCampusOverrides(
 ): CampusState {
   const validated = validateOverrides(state.register, rawOverrides);
   const resolvedGroups = new Map<string, ResolvedGroupState>();
+  const spacing = validated.planScaleXZ ?? 1;
+  const gate = state.baselineById.get('G0')?.position ?? new THREE.Vector3();
 
   for (const [id, def] of Object.entries(state.register.groups)) {
     const root = state.rootById.get(id);
@@ -306,14 +315,22 @@ export function applyCampusOverrides(
     }
 
     const ov = validated.groups[id] ?? {};
+    // Give the larger shells clearance by spacing the *pivots* too. Road beds,
+    // courtyards, bridges and their supports share the same horizontal transform.
+    // Keep the landmark gate, sports courts and parked vehicles at their own sizes.
+    const footprint = id === 'G0' || id === 'F' || def.category === 'court' ? 1 : spacing;
     const targetOrigin: [number, number, number] = ov.originXYZm
       ? [ov.originXYZm[0], ov.originXYZm[1], ov.originXYZm[2]]
-      : [base.position.x, base.position.y, base.position.z];
+      : [
+          base.position.x + (base.position.x - gate.x) * (spacing - 1),
+          base.position.y,
+          base.position.z + (base.position.z - gate.z) * (spacing - 1),
+        ];
 
     const scaleX =
-      ov.widthM !== undefined && def.draftWidthM ? ov.widthM / def.draftWidthM : 1;
+      ov.widthM !== undefined && def.draftWidthM ? ov.widthM / def.draftWidthM : footprint;
     const scaleZ =
-      ov.depthM !== undefined && def.draftDepthM ? ov.depthM / def.draftDepthM : 1;
+      ov.depthM !== undefined && def.draftDepthM ? ov.depthM / def.draftDepthM : footprint;
 
     // Always rebuild from the immutable baseline transform (idempotent, never compounds).
     root.position.set(targetOrigin[0], targetOrigin[1], targetOrigin[2]);
@@ -359,8 +376,8 @@ export function applyCampusOverrides(
       origin: targetOrigin,
       scaleX,
       scaleZ,
-      widthM: ov.widthM ?? def.draftWidthM,
-      depthM: ov.depthM ?? def.draftDepthM,
+      widthM: ov.widthM ?? (def.draftWidthM === undefined ? undefined : def.draftWidthM * scaleX),
+      depthM: ov.depthM ?? (def.draftDepthM === undefined ? undefined : def.draftDepthM * scaleZ),
       source: ov.source,
       floorsIncludingGround: def.floorsIncludingGround,
       deckFloorIndices: def.deckFloorIndices,
@@ -415,7 +432,7 @@ export function checkJoinWarnings(state: CampusState): string[] {
   if (c && p) {
     const baseC = state.register.groups['C'].originXYZm;
     const baseP = state.register.groups['P'].originXYZm;
-    const expectedDx = baseP[0] - baseC[0];
+    const expectedDx = (baseP[0] - baseC[0]) * (state.appliedOverrides.planScaleXZ ?? 1);
     const actualDx = p.origin[0] - c.origin[0];
     if (Math.abs(actualDx - expectedDx) > 2.0) {
       warnings.push(
