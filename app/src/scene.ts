@@ -493,7 +493,9 @@ export async function createCampusSceneApp(
   let activity = urlParams.get('life') !== '0' && !prefersStill.matches;
   let weather = readWeather(urlParams.get('weather'));
   const framingTrialFlag = urlParams.get('framingTrial') !== '0' && urlParams.get('classic') !== '1';
-  const isDesktopFramingTrial = framingTrialFlag && window.innerWidth > window.innerHeight;
+  // Keep one Enhanced walk pose across rotations. The lens fits the live
+  // canvas during rendering, so rotating never moves or turns the visitor.
+  const frameEntrance = framingTrialFlag && (arrivalStudyFlag || window.innerWidth > window.innerHeight);
   let arrival: ReturnType<typeof createCampusDaylight> | undefined;
   let mode: ViewMode = 'walk';
   let needsWalkRender = true;
@@ -523,13 +525,13 @@ export async function createCampusSceneApp(
   );
   walkRef = walk;
 
-  if (isDesktopFramingTrial) {
+  if (frameEntrance) {
     walk.setBaseFov(arrivalStudyFlag ? 70.4 : 76);
   }
   function resolveTrialOrDefaultSpawn() {
     const base = resolveSpawnPose(campus, { collisionWorld, sampleGround });
     const g0 = campus.rootById.get('G0');
-    if (isDesktopFramingTrial && g0) {
+    if (frameEntrance && g0) {
       const [tx, tz] = localToWorldXZ(g0, arrivalStudyFlag ? 1.26 : 0, 8.45);
       if (isPositionWalkable(collisionWorld, tx, tz, sampleGround)) {
         return { ...base, x: tx, z: tz, yaw: 0, pitch: arrivalStudyFlag ? 0.015 : 0.175, valid: true };
@@ -562,7 +564,11 @@ export async function createCampusSceneApp(
     needsOverviewRender = true;
   }
 
+  const renderSize = new THREE.Vector2();
   const onResize = () => {
+    const { width, height } = viewportSize();
+    renderer.getSize(renderSize);
+    if (disposed || (renderSize.width === width && renderSize.height === height)) return;
     resize();
     renderNow();
   };
@@ -580,7 +586,11 @@ export async function createCampusSceneApp(
     callbacks.onContextRestored?.();
     renderNow();
   };
-  window.addEventListener('resize', onResize);
+  // Browser toolbars and fullscreen can resize the canvas independently of
+  // orientation. Observe its CSS box, never the WebGL drawing buffer.
+  const canvasObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
+  if (canvasObserver) canvasObserver.observe(canvas);
+  else window.addEventListener('resize', onResize);
   canvas.addEventListener('webglcontextlost', onContextLost);
   canvas.addEventListener('webglcontextrestored', onContextRestored);
   resize();
@@ -789,7 +799,7 @@ export async function createCampusSceneApp(
       if (value)
         arrival ??= createCampusDaylight(scene, renderer, campus, lighting, sampleGround, {
           arrivalStudy: arrivalStudyFlag,
-          frameEntrance: isDesktopFramingTrial,
+          frameEntrance,
           weather,
         });
       arrival?.setActivity(activity);
@@ -969,6 +979,7 @@ export async function createCampusSceneApp(
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      canvasObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       canvas.removeEventListener('webglcontextlost', onContextLost);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);

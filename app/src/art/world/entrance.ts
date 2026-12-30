@@ -30,6 +30,21 @@ export function entranceFraming(x: number, z: number, heading: number, aspect: n
   return near * front * centre * T.MathUtils.smoothstep(aspect, 0.95, 1.3);
 }
 
+// Fit the name between the two side walls. On short canvases leave room
+// below the planters for the touch controls and above the sign for the sky.
+export function applyEntranceLens(view: T.PerspectiveCamera, gateY: number, height: number, framing: number) {
+  const { aspect } = view;
+  const short = 1 - T.MathUtils.smoothstep(height, 360, 565);
+  const scale = 1 - short * Math.min(0.33, 56 / Math.max(1, height));
+  const halfAngle = Math.max(1.225 / aspect, Math.tan(T.MathUtils.degToRad(70.4 / 2)) / scale);
+  // The top letter is 0.635 frame heights above the original horizon.
+  const shift = 0.163 + 0.035 * short - 0.635 * (1 - scale);
+  view.rotateY(-0.057 * framing);
+  view.position.y += (2.55 - gateY) * framing;
+  view.fov += Math.max(0, T.MathUtils.radToDeg(2 * Math.atan(halfAngle)) - view.fov) * framing;
+  view.setViewOffset(aspect, 1, -0.059 * aspect * framing, -shift * framing, aspect, 1);
+}
+
 export function detailedEntrance(root: T.Object3D, stone: T.MeshStandardMaterial, glass: T.Material) {
   const group = new T.Group();
   group.name = 'Entrance / architectural details';

@@ -1,4 +1,4 @@
-import { entranceFraming } from '../world/entrance';
+import { applyEntranceLens, entranceFraming } from '../world/entrance';
 import { makePalmCrowns } from '../world/palms';
 import { makeStudents } from '../world/students';
 import * as T from 'three';
@@ -80,6 +80,7 @@ export function createCampusDaylight(
   const front = new T.Vector3(),
     gateFrame = new T.Vector3();
   const orientation = new T.Quaternion();
+  const viewport = new T.Vector2();
   const origin = campus.rootById.get('G0')!;
   const skirt = horizonSkirt();
   skirt.position.set(-20, -0.14, -185);
@@ -485,11 +486,7 @@ export function createCampusDaylight(
           : 0;
       if (framing > 0) {
         orientation.copy(view.quaternion);
-        view.rotateY(-0.057 * framing);
-        view.position.y += (2.55 - gateFrame.y) * framing;
-        const wide = (360 / Math.PI) * Math.atan(1.225 / view.aspect);
-        view.fov += Math.max(0, wide - previousFov) * framing;
-        view.setViewOffset(view.aspect, 1, -0.059 * view.aspect * framing, -0.163 * framing, view.aspect, 1);
+        applyEntranceLens(view, gateFrame.y, renderer.getSize(viewport).height, framing);
       }
       view.far = Math.min(rig.getPreset() === 'conservative' ? 315 : 395, 1.98 / settings[weather].density);
       view.updateProjectionMatrix();

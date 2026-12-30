@@ -1,11 +1,39 @@
 import * as T from 'three';
 import { describe, expect, it } from 'vitest';
-import { entranceFraming } from '../src/art/world/entrance';
+import { applyEntranceLens, entranceFraming } from '../src/art/world/entrance';
 import { makeStudents, promenades, promenadePose } from '../src/art/world/students';
 import { makeVerge } from '../src/art/world/verge';
 import { readWeather, settings, sunOffset, surfaceNoise } from '../src/art/world/atmosphere';
 
 describe('Outdoor lighting and artwork', () => {
+  it.each([[548, 183], [686, 229], [568, 320], [800, 360], [844, 390], [926, 428]])(
+    'keeps the raised name in frame and the planters above the controls at %i × %i',
+    (width, height) => {
+      const view = new T.PerspectiveCamera(70.4, width / height, 0.2, 900);
+      view.position.set(1.26, 1.55, 8.45);
+      view.rotation.set(0.015, 0, 0, 'YXZ');
+      applyEntranceLens(view, view.position.y, height, entranceFraming(1.26, 8.45, 1, view.aspect));
+      view.updateMatrixWorld();
+      // Front corners of the original raised lettering in G0 coordinates.
+      for (const x of [1.24 - 6.73, 1.24 + 6.73]) {
+        const sign = new T.Vector3(x, 8.62 + 0.595 / 2, 1.175).project(view);
+        expect(Math.abs(sign.x)).toBeLessThan(1);
+        expect((1 - sign.y) * height / 2).toBeGreaterThan(8);
+      }
+      for (const x of [5.55, 8.53]) {
+        const base = new T.Vector3(x, 0.13, 1.7).project(view);
+        expect((1 + base.y) * height / 2).toBeGreaterThan(56);
+      }
+    },
+  );
+
+  it('preserves the normal laptop projection', () => {
+    const view = new T.PerspectiveCamera(70.4, 16 / 9, 0.2, 900);
+    applyEntranceLens(view, 1.55, 864, 1);
+    expect(view.fov).toBeCloseTo(70.4);
+    expect(view.view?.offsetY).toBeCloseTo(-0.163);
+  });
+
   it('eases out of the entrance framing while walking in, turning away or switching to portrait', () => {
     const frame = (z: number, dot = 1, x = 1.26, aspect = 16 / 9) => entranceFraming(x, z, dot, aspect);
     expect(frame(8.45)).toBe(1);

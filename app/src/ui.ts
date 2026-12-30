@@ -197,6 +197,7 @@ export function createUI(root: HTMLElement): UIController {
   let activePanel: ActivePanel = 'none';
   let activeClusterIds: string[] = [];
   let entered = false;
+  let gatePreviewActive = true;
   let entryDirOpen = false;
   let arrivalTimer: number | null = null;
   let arrivalOriginPose: { x: number; z: number } | null = null;
@@ -231,14 +232,23 @@ export function createUI(root: HTMLElement): UIController {
   function weatherPicker() {
     return `<div class="lighting-options" role="group" aria-label="Campus lighting">
       ${(Object.keys(weatherLabels) as Weather[]).map((key) => `
-        <button type="button" data-weather="${key}" aria-pressed="${key === weather}">
+        <button type="button" data-weather="${key}" aria-label="${weatherLabels[key]}" aria-pressed="${key === weather}">
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${icons[key]}</svg>
-          ${weatherLabels[key]}
+          <span>${weatherLabels[key]}</span>
         </button>`).join('')}
     </div>`;
   }
+  const fullscreenButton = `
+    <button type="button" class="vj-btn fullscreen-toggle" aria-label="Full screen" hidden>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path class="expand" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+        <path class="shrink" d="M9 3v6H3m18 0h-6V3m0 18v-6h6M3 15h6v6"/>
+      </svg>
+      <span>Full screen</span>
+    </button>`;
   root.innerHTML = `
     <div id="live-region" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    <div id="fullscreen-note" role="status" hidden></div>
 
     <div id="entry-overlay" class="overlay-backdrop" role="dialog" aria-modal="true" aria-labelledby="entry-title">
       <div class="entry-card">
@@ -256,6 +266,7 @@ export function createUI(root: HTMLElement): UIController {
             <button id="entry-browse-btn" class="vj-btn full" type="button">Find a place</button>
           </div>
           ${weatherPicker()}
+          ${fullscreenButton}
         </div>
         <div id="entry-directory-view" hidden>
           <div class="panel-header">
@@ -288,6 +299,7 @@ export function createUI(root: HTMLElement): UIController {
       </div>
       <div class="vj-toolbar-group">
         <button id="btn-reset" class="vj-btn" data-quiet type="button">Main gate</button>
+        ${fullscreenButton}
       </div>
     </header>
 
@@ -567,6 +579,35 @@ export function createUI(root: HTMLElement): UIController {
   const contextReloadBtn = el<HTMLButtonElement>('context-reload-btn');
 
   const hudTop = el('hud-top');
+  const fullscreenButtons = root.querySelectorAll<HTMLButtonElement>('.fullscreen-toggle');
+  const fullscreenNote = el('fullscreen-note');
+  let fullscreenTimer: number | undefined;
+  function syncFullscreen() {
+    const active = Boolean(document.fullscreenElement);
+    const label = active ? 'Exit full screen' : 'Full screen';
+    fullscreenButtons.forEach((button) => {
+      button.hidden = !document.fullscreenEnabled;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.querySelector('span')!.textContent = label;
+    });
+  }
+  async function toggleFullscreen() {
+    fullscreenNote.hidden = true;
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    } catch {
+      // Some embedded browsers advertise fullscreen but reject requests.
+      fullscreenNote.textContent = 'Full screen is unavailable in this browser.';
+      fullscreenNote.hidden = false;
+      window.clearTimeout(fullscreenTimer);
+      fullscreenTimer = window.setTimeout(() => { fullscreenNote.hidden = true; }, 3200);
+    }
+  }
+  fullscreenButtons.forEach((button) => button.addEventListener('click', toggleFullscreen));
+  document.addEventListener('fullscreenchange', syncFullscreen);
+  syncFullscreen();
   const radar = el<HTMLButtonElement>('radar');
   const compass = el<HTMLCanvasElement>('radar-view');
   radar.onclick = () => setMode('overview');
@@ -1581,6 +1622,7 @@ export function createUI(root: HTMLElement): UIController {
     syncSelectionStates();
     setPanel('none');
 
+    gatePreviewActive = false;
     const widened = applyPreviewFovIfPortrait(portraitPreviewFov);
     const msg = widened
       ? `You’re outside ${placeName} · Wide preview`
@@ -1647,6 +1689,7 @@ export function createUI(root: HTMLElement): UIController {
     syncSelectionStates();
     setPanel('none');
 
+    gatePreviewActive = true;
     const widened = applyPreviewFovIfPortrait(gatePreviewFov());
     const msg = res.usedFallback
       ? 'You’re near Main gate (adjusted to clear ground)'
@@ -2257,6 +2300,9 @@ export function createUI(root: HTMLElement): UIController {
   el('tap-down').addEventListener('click', () => app?.walk.lookPitch(-0.14));
   el('tap-level').addEventListener('click', () => {
     if (!app) return;
+    gatePreviewActive = false;
+    app.walk.setPreviewFov(null);
+    clearArrivalCue();
     const p = app.walk.getPose();
     app.walk.setPose(p.x, p.z, p.yaw, 0.08);
     app.renderNow();
@@ -2264,6 +2310,7 @@ export function createUI(root: HTMLElement): UIController {
 
   arrivalAction.addEventListener('click', () => {
     if (!app) return;
+    gatePreviewActive = false;
     app.walk.setPreviewFov(null);
     app.renderNow();
     clearArrivalCue();
@@ -2300,8 +2347,15 @@ export function createUI(root: HTMLElement): UIController {
   });
 
   window.addEventListener('resize', () => {
-    if (app && !entered) {
-      app.walk.setPreviewFov(isPortraitViewport() ? gatePreviewFov() : null);
+    // Refit only the untouched arrival. Never restore a preview after the
+    // visitor has started looking around. Leave other portrait visits alone.
+    const portrait = isPortraitViewport();
+    if (app && (gatePreviewActive || !portrait)) {
+      const preview = portrait ? gatePreviewFov() : null;
+      if (app.walk.getPreviewFov() !== preview) {
+        app.walk.setPreviewFov(preview);
+        if (!preview && previewBannerActive) clearArrivalCue();
+      }
     }
     if (app && app.getMode() === 'overview') {
       app.setOverviewInsets(computeOverviewInsets());
@@ -2425,6 +2479,7 @@ export function createUI(root: HTMLElement): UIController {
     },
     attachApp: (nextApp: CampusSceneApp) => {
       app = nextApp;
+      gatePreviewActive = true;
       // Frame the sign before the first title render, including on portrait phones.
       if (isPortraitViewport()) nextApp.walk.setPreviewFov(gatePreviewFov());
       if (savedPreset !== 'conservative') {
@@ -2487,6 +2542,7 @@ export function createUI(root: HTMLElement): UIController {
     },
     updateDoor,
     onWalkInput: () => {
+      gatePreviewActive = false;
       if (previewBannerActive) {
         clearArrivalCue();
         return;

@@ -320,3 +320,215 @@ body:not(.keyboard-focus) .vj-ui :is(#enter-btn, #entry-title):focus-visible {
     margin-top: 12px;
   }
 }
+
+/* The canvas and overlay share the space left by mobile browser controls. */
+#app, #ui-root, #entry-overlay {
+  height: 100dvh;
+}
+#entry-main-view .fullscreen-toggle {
+  position: absolute;
+  top: var(--vj-safe-top);
+  right: var(--vj-safe-right);
+  padding: 0 12px;
+  background: #0b171dd4;
+  font-size: 0.8rem;
+}
+#hud-top .fullscreen-toggle {
+  padding: 0;
+}
+#hud-top .fullscreen-toggle span,
+:root:not(:fullscreen) .fullscreen-toggle .shrink,
+:fullscreen .fullscreen-toggle .expand {
+  display: none;
+}
+@media (pointer: fine) and (min-width: 760px) and (min-height: 566px) {
+  :root:not(:fullscreen) #ui-root .fullscreen-toggle {
+    display: none;
+  }
+}
+#fullscreen-note {
+  position: absolute;
+  right: var(--vj-safe-right);
+  top: calc(var(--vj-safe-top) + 50px);
+  max-width: calc(100% - var(--vj-safe-left) - var(--vj-safe-right));
+  z-index: 60;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #0b171df2;
+  font-size: 0.85rem;
+}
+@media (pointer: coarse) {
+  #hud-hint {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  #hud-top .vj-btn {
+    padding-inline: 6px;
+    font-size: 0.77rem;
+  }
+}
+
+/* Keep the centre of the avenue clear even in a short landscape webview. */
+@media (orientation: landscape) and (max-height: 565px) {
+  #ui-root.vj-ui {
+    --vj-inset: clamp(8px, 3dvh, 14px);
+    --vj-toolbar-h: 54px;
+  }
+  #entry-overlay:has(#entry-directory-view[hidden]) {
+    padding: var(--vj-safe-top) var(--vj-safe-right) var(--vj-safe-bottom) var(--vj-safe-left);
+    background:
+      radial-gradient(ellipse 35% 55% at top left, #06121590, transparent),
+      linear-gradient(to right, #04151c3b, transparent 26%, transparent 74%, #04151c3b),
+      linear-gradient(to top, #06141bcd, transparent 35%);
+  }
+  #entry-overlay.is-ready #entry-main-view {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #entry-overlay.is-ready .entry-title {
+    position: absolute;
+    top: calc(var(--vj-safe-top) + 6px);
+    left: calc(var(--vj-safe-left) + 3px);
+    font-size: clamp(22px, 4.2vw, 34px);
+    line-height: 1;
+    text-shadow: 0 2px 10px #08161988;
+  }
+  #entry-main-view .entry-actions,
+  #entry-main-view .lighting-options {
+    width: auto;
+    margin: 0;
+    gap: 6px;
+  }
+  #entry-main-view .vj-btn {
+    padding: 0 clamp(9px, 1.8vw, 20px);
+    font-size: clamp(0.76rem, 1.85vw, 0.89rem);
+    flex: none;
+  }
+  #enter-btn::after {
+    display: none;
+  }
+  #entry-main-view .lighting-options {
+    padding: 2px;
+    gap: 1px;
+  }
+  #entry-main-view .lighting-options button {
+    font-size: 0.77rem;
+    min-width: 44px;
+    padding: 0 10px;
+    gap: 6px;
+  }
+  #hud-top .vj-btn {
+    font-size: 0.77rem;
+    padding-inline: 6px;
+  }
+  #hud-top .vj-toolbar-group {
+    gap: 4px;
+  }
+  #hud-top {
+    pointer-events: none;
+  }
+  .touch-stick {
+    width: 86px;
+    height: 86px;
+    bottom: var(--vj-safe-bottom);
+    left: var(--vj-safe-left);
+  }
+  .arrival-cue {
+    top: auto;
+    bottom: var(--vj-safe-bottom);
+    width: auto;
+    max-width: min(360px, 60vw);
+    padding: 4px 10px;
+    font-size: 0.78rem;
+  }
+}
+@media (max-height: 565px) and (max-width: 810px) and (orientation: landscape) {
+  #entry-main-view .lighting-options button:not([aria-pressed='true']) span {
+    display: none;
+  }
+}
+@media (max-height: 565px) and (orientation: landscape) {
+  :fullscreen #entry-main-view .fullscreen-toggle span {
+    display: none;
+  }
+}
+@media (max-height: 565px) and (max-aspect-ratio: 21/10) and (orientation: landscape) {
+  #entry-overlay.is-ready .entry-title {
+    font-size: clamp(20px, 3.25vw, 32px);
+  }
+  #entry-main-view .fullscreen-toggle span {
+    display: none;
+  }
+}
+@media (max-height: 565px) and (max-width: 615px) and (orientation: landscape) {
+  #entry-main-view .fullscreen-toggle span,
+  #entry-main-view .lighting-options button span {
+    display: none;
+  }
+}
+@media (min-height: 255px) and (max-height: 565px) and (max-aspect-ratio: 21/10) and (orientation: landscape) {
+  #ui-root:has(#overview-layer.hidden) #hud-top .vj-toolbar-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #ui-root:has(#overview-layer.hidden) #hud-top .vj-toolbar-group:last-child {
+    align-items: flex-end;
+  }
+}
+
+/* Small screens can be shorter than a sheet's normal header and actions. */
+@media (max-height: 415px) {
+  #entry-overlay:has(#entry-main-view[hidden]) {
+    padding: var(--vj-safe-top) var(--vj-safe-right) var(--vj-safe-bottom) var(--vj-safe-left);
+  }
+  .entry-card:has(#entry-main-view[hidden]) {
+    padding: 8px 12px;
+    max-height: 100%;
+    max-width: 620px;
+  }
+  #entry-directory-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  #entry-directory-view .search-row {
+    grid-area: 1 / 1;
+  }
+  #entry-directory-view .search-label,
+  #entry-dir-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #entry-directory-view :is(.vj-scroll, .result-meta) {
+    grid-column: 1 / -1;
+  }
+  .vj-ui .vj-sheet {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: 6px;
+  }
+  .vj-ui .vj-sheet > .vj-scroll {
+    flex: none;
+    overflow: visible;
+  }
+}
+@media (max-width: 315px) {
+  #hud-top, #entry-main-view .entry-actions {
+    flex-wrap: wrap;
+  }
+  #entry-main-view .entry-actions .vj-btn {
+    flex: 1 0 auto;
+  }
+}
+@media (orientation: landscape) and (max-width: 405px) {
+  #entry-main-view .entry-actions {
+    flex-direction: column;
+  }
+}
